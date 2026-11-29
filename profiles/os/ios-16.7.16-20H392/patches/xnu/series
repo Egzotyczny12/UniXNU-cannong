@@ -8,3 +8,4 @@ clang-iig-kernel-content.patch
 clang-8796-nonapple-pmap-reserved-field.patch
 clang-8796-source-machine-layer.patch
 clang-8796-nonapple-ppl-guards.patch
+clang-8796-nonapple-pmap-stubs.patch
