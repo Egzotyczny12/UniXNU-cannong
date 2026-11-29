@@ -11,3 +11,4 @@ clang-8796-nonapple-ppl-guards.patch
 clang-8796-nonapple-pmap-stubs.patch
 clang-8796-disable-missing-kpc.patch
 clang-8796-disable-kperf-ast.patch
+clang-8796-disable-kperf-timer.patch
