@@ -1,10 +1,11 @@
 --- a/config/MASTER
 +++ b/config/MASTER
-@@ -612,7 +612,6 @@
- 
+@@ -613,6 +613,4 @@
  # kernel performance tracing
- options     KPERF                  # <kperf>
+-options     KPERF                  # <kperf>
 -options     KPC                    # <kpc>
- 
- 
+-
+-
++# KPERF/KPC require unavailable public ARM64 counter sources.
++
  options     CONFIG_PERVASIVE_CPI    # <config_pervasive_cpi>
