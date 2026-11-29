@@ -1,0 +1,15 @@
+# Generated build output and local/proprietary inputs.
+out/
+Build/
+local.toml
+local-evidence/
+*.ipsw
+*.dmg
+*.img
+*.dtb
+*.dtbo
+*.dbr
+*.efi
+*.fd
+*.bin
+

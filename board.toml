@@ -1,0 +1,29 @@
+schema_version = 2
+
+[board]
+example = true
+name = "cannong"
+soc = "MT6853"
+soc_source = "mt6853"
+os_profile = "ios-16.7.16-20H392"
+description = "Kernel-first scaffold for Xiaomi Redmi Note 9T (cannong)"
+kit = "cannong"
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink"]
+
+[kernel]
+defconfig = "cannong_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/mt6853.config", "os:configs/ios.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+
+[device_tree]
+source = "device:dts/board.dts"
+include_dirs = ["soc:dts"]
+
+[package]
+unixnu = "../UniXNU"
+
+[package.defconfig]
+"ios-16.7.16-20H392" = "cannong_defconfig"
+

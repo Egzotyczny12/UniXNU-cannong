@@ -1,0 +1,35 @@
+/dts-v1/;
+
+/* Evidence-based draft only. Complete the XNU ADT inputs before packaging. */
+/ {
+    model = "Xiaomi Redmi Note 9T (cannong)";
+    compatible = "xiaomi,cannong", "mediatek,MT6853";
+    #address-cells = <2>;
+    #size-cells = <2>;
+
+    memory@40000000 {
+        device_type = "memory";
+        reg = <0x0 0x40000000 0x1 0x00000000>;
+    };
+
+    cpus {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        /* Active FDT reports timer clock-frequency 0x00c65d40;
+         * XNU timebase semantics still need verification. */
+        cpu@0 {
+            device_type = "cpu";
+            compatible = "arm,cortex-a55";
+            reg = <0x0>;
+            unixnu,cluster-type = "E";
+            status = "okay";
+        };
+    };
+
+    psci {
+        compatible = "arm,psci-1.0";
+        method = "smc";
+    };
+};
+

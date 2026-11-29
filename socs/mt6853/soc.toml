@@ -1,0 +1,7 @@
+[soc]
+name = "MT6853"
+
+[kernel]
+config_fragments = ["soc:configs/mt6853.config"]
+patch_series = ["soc:patches/xnu/series"]
+

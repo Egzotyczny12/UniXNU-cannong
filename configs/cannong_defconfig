@@ -1,0 +1,9 @@
+# Kernel build configuration for the initial MT6853 bring-up.
+# Keep this minimal; enable board drivers only after their ADT and ABI are verified.
+CONFIG_XNU_SOURCE_CORECRYPTO14=y
+CONFIG_XNU_SOURCE_PTHREAD=y
+CONFIG_XNU_ARM_DT_PLATFORM=y
+CONFIG_XNU_ARMCPU=y
+CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"
+# Board patch paths are declared in board.toml.
+
