@@ -91,6 +91,7 @@ jobs:
         working-directory: UniXNU
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          JOBS: "1"
         run: |
           if ./unixnu build kernel; then
             exit 0
