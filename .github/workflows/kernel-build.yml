@@ -91,7 +91,19 @@ jobs:
         working-directory: UniXNU
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./unixnu build kernel
+        run: |
+          if ./unixnu build kernel; then
+            exit 0
+          fi
+          LOG_DIR="$GITHUB_WORKSPACE/UniXNU/out/cannong/ios-16.7.16-20H392/cannong/logs"
+          for log in "$LOG_DIR/kernel-bootstrap.log" "$LOG_DIR/kernel.log"; do
+            if test -f "$log"; then
+              echo "::group::Last 300 lines of $log"
+              tail -n 300 "$log"
+              echo "::endgroup::"
+            fi
+          done
+          exit 1
 
       - name: Report scope
         if: always()
