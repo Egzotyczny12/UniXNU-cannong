@@ -1,0 +1,22 @@
+--- a/iokit/IOKit/IORPC.h
++++ b/iokit/IOKit/IORPC.h
+@@ -224,5 +224,8 @@ struct IORPC {
+ 	IORPCMessageMach * reply;
+ 	uint32_t           sendSize;
+ 	uint32_t           replySize;
++#if KERNEL
++	IORPCMessage *     kernelContent;
++#endif
+ };
+ typedef struct IORPC IORPC;
+--- a/iokit/DriverKit/IORPC.h
++++ b/iokit/DriverKit/IORPC.h
+@@ -224,5 +224,8 @@ struct IORPC {
+ 	IORPCMessageMach * reply;
+ 	uint32_t           sendSize;
+ 	uint32_t           replySize;
++#if KERNEL
++	IORPCMessage *     kernelContent;
++#endif
+ };
+ typedef struct IORPC IORPC;
