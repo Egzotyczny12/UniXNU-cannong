@@ -1,0 +1,29 @@
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -84,8 +84,10 @@
+ 
+ #include <arm64/proc_reg.h>
+ #include <pexpert/arm64/boot.h>
++#if defined(CONFIG_PMAP_PPL)
+ #include <arm64/ppl/sart.h>
+ #include <arm64/ppl/uat.h>
++#endif /* CONFIG_PMAP_PPL */
+ 
+ #if defined(KERNEL_INTEGRITY_KTRR) || defined(KERNEL_INTEGRITY_CTRR)
+ #include <arm64/amcc_rorgn.h>
+@@ -2180,6 +2182,7 @@
+ 	 */
+ 	pmap_data_bootstrap();
+ 
++#if defined(CONFIG_PMAP_PPL)
+ 	/**
+ 	 * Bootstrap any necessary UAT data structures and values needed from the device tree.
+ 	 */
+@@ -2190,6 +2193,7 @@
+ 	 * Bootstrap any necessary SART data structures and values needed from the device tree.
+ 	 */
+ 	sart_bootstrap();
++#endif /* CONFIG_PMAP_PPL */
+ 
+ 	/**
+ 	 * Don't make any assumptions about the alignment of avail_start before this

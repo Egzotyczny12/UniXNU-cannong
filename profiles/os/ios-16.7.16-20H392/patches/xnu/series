@@ -7,3 +7,4 @@ clang-8796-uio-aligned-stackbuf-element.patch
 clang-iig-kernel-content.patch
 clang-8796-nonapple-pmap-reserved-field.patch
 clang-8796-source-machine-layer.patch
+clang-8796-nonapple-ppl-guards.patch
