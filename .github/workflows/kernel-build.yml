@@ -98,8 +98,11 @@ jobs:
           LOG_DIR="$GITHUB_WORKSPACE/UniXNU/out/cannong/ios-16.7.16-20H392/cannong/logs"
           for log in "$LOG_DIR/kernel-bootstrap.log" "$LOG_DIR/kernel.log"; do
             if test -f "$log"; then
-              echo "::group::Last 300 lines of $log"
-              tail -n 300 "$log"
+              echo "::group::Compiler diagnostics from $log"
+              grep -n -C 4 -E 'error:|fatal error:|undefined reference|unknown argument|No such file|not supported' "$log" | tail -n 250 || true
+              echo "::endgroup::"
+              echo "::group::Last 100 lines of $log"
+              tail -n 100 "$log"
               echo "::endgroup::"
             fi
           done
