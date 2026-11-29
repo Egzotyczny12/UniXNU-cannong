@@ -1,8 +1,9 @@
 --- a/config/MASTER
 +++ b/config/MASTER
-@@ -321,5 +321,7 @@
+@@ -321,6 +321,7 @@
 -# Compile XNU with PPL support.
 -options   CONFIG_PMAP_PPL			# <config_pmap_ppl>
+-
 +# Apple PPL requires Apple SART hardware and stays disabled on MT6853.
 +
 +options   CONFIG_APPLE_AMCC			# <apple_amcc>
