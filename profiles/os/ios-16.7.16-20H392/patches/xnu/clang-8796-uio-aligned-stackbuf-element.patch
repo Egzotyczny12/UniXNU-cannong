@@ -1,0 +1,11 @@
+diff --git a/bsd/sys/uio_internal.h b/bsd/sys/uio_internal.h
+--- a/bsd/sys/uio_internal.h
++++ b/bsd/sys/uio_internal.h
+@@ -170,4 +170,6 @@
+ #define UIO_SIZEOF( a_iovcount ) \
+ 	( sizeof(struct uio) + UIO_SIZEOF_IOVS(a_iovcount) )
+ 
+-typedef char __attribute__((aligned(_Alignof(union iovecs)))) uio_stackbuf_t;
++typedef struct {
++	char storage[_Alignof(union iovecs)];
++} __attribute__((aligned(_Alignof(union iovecs)))) uio_stackbuf_t;

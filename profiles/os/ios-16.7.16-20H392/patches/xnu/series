@@ -2,3 +2,4 @@
 # MTK loader/platform changes remain outside XNU until the kernel handoff is measured.
 ../../../../../patches/xnu/local-availability.patch
 clang-8796-drop-removed-auto-var-init-flag.patch
+clang-8796-uio-aligned-stackbuf-element.patch
