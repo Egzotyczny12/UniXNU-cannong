@@ -16,15 +16,17 @@ DTB binary, proprietary firmware, or UEFI implementation.
 - The checked-in Android prebuilt DTB and generic Linux `mt6853.dts` instead
   contain a 1-GiB baseline memory node. They are not the active recovery map.
 - The active FDT reports eight CPUs (six Cortex-A55, two Cortex-A76), PSCI
-  `smc`, and a GICv3. The minimal draft DTS currently exposes only the boot CPU.
+  `smc`, GICv3 ranges, ARMv8 timer interrupts and a timer frequency of
+  `0x00c65d40`. The DTS now records these and fixed/dynamic reserved-memory
+  entries. Confirm the timer's XNU timebase semantics before relying on it.
 
 ## Build boundary
 
-`20H392` is the intended OS profile (`iOS 16.7.16`, XNU `8796.141.3`). The
-UniXNU checkout in the workspace does not contain that profile. Add and review
-the profile, ABI inputs, and XNU 8796 patch series here before running the
-kernel workflow. The local `socs/mt6853` entry is only a bootstrap profile; it
-is not a UniXNU SoC kit and does not provide a complete DTSI or drivers.
+The vendored `20H392` profile pins the local IPSW identity and XNU
+`8796.141.3`. It is deliberately limited to building the native kernel:
+prelink ABI, Apple ADT identity and kext closure remain unqualified. The
+`socs/mt6853` DTSI records observed hardware inputs; it does not implement an
+MT6853 XNU platform driver.
 
 The macOS workflow builds **only the XNU kernel** after these inputs exist. It
 does not build firmware or a boot image. UEFI, the firmware/device-tree
@@ -32,11 +34,8 @@ handoff, and a verified recovery-safe boot method remain open work.
 
 ## Next bring-up checkpoints
 
-1. Complete the vendored `ios-16.7.16-20H392` profile from the local IPSW and
-   pin the matching XNU source and patch series.
-2. Replace the one-CPU DTS draft with reviewed CPU, timer, GIC, UART, and
-   reserved-memory nodes derived from the saved active FDT and Linux sources.
-3. Build the kernel on the `macos-26` Actions runner and inspect text logs.
-4. Separately develop and validate MT6853 UEFI/DarwinBoot integration before
+1. Build the native kernel on the `macos-26` Actions runner and review its logs.
+2. Confirm memory handoff and timer semantics, then derive the XNU ADT inputs.
+3. Separately develop and validate MT6853 loader/UEFI integration before
    packaging or attempting any device boot.
 

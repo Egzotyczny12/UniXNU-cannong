@@ -1,0 +1,2 @@
+# No board-specific XNU hardware patch is justified for the native-kernel build.
+# MTK loader/platform changes remain outside XNU until the kernel handoff is measured.

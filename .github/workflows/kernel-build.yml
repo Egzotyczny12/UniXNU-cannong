@@ -56,12 +56,23 @@ jobs:
           test -f "$DEVICE_DIR/profiles/os/ios-16.7.16-20H392/configs/ios.config" || {
             echo "::error::The iOS 16 kernel config fragment is missing"; exit 1;
           }
+          test -f "$DEVICE_DIR/dts/board.dts" || { echo "::error::Board DTS is missing"; exit 1; }
+          test -f "$DEVICE_DIR/socs/mt6853/dts/mt6853.dtsi" || {
+            echo "::error::MT6853 DTSI is missing"; exit 1;
+          }
           test "$(grep -c 'example = false' "$DEVICE_DIR/board.toml")" -eq 1 || {
             echo "::error::The board remains marked as an example until its inputs are complete"; exit 1;
           }
 
       - name: Install host tools
         run: brew install llvm lld mtools dtc unifdef
+
+      - name: Compile the cannong hardware DTS
+        run: >-
+          dtc -I dts -O dtb
+          -i "$DEVICE_DIR/socs/mt6853/dts"
+          -o "$RUNNER_TEMP/cannong-hardware.dtb"
+          "$DEVICE_DIR/dts/board.dts"
 
       - name: Install the vendored OS profile
         run: cp -R "$DEVICE_DIR/profiles/os/ios-16.7.16-20H392" UniXNU/profiles/os/

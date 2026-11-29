@@ -1,7 +1,7 @@
 schema_version = 2
 
 [board]
-example = true
+example = false
 name = "cannong"
 soc = "MT6853"
 soc_source = "mt6853"
@@ -15,7 +15,8 @@ include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink"]
 [kernel]
 defconfig = "cannong_defconfig"
 config_fragments = ["arch:configs/common.config", "soc:configs/mt6853.config", "os:configs/ios.config"]
-patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+# XNU 8796-specific series only; the core ARM64 series targets newer XNU.
+patch_series = ["os:patches/xnu/series"]
 
 [device_tree]
 source = "device:dts/board.dts"

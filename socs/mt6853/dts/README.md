@@ -1,7 +1,11 @@
 # MT6853 DTS inputs
 
-This directory is intentionally a placeholder. The local Linux MT6853 source
-is available in the workspace for reference, but no SoC DTSI is copied here.
-The exported XNU ADT needs reviewed `arm-io`, GIC, timer, and CPU properties;
-the Android FDT cannot be passed through as an XNU ADT unchanged.
+`mt6853.dtsi` records the active recovery FDT's eight CPU MPIDRs, PSCI SMC,
+GICv3 ranges and ARMv8 timer interrupts/frequency. The timer frequency still
+needs confirmation as the XNU timebase. Board RAM and the active FDT's fixed
+and dynamic reserved-memory nodes live in `device:dts/board.dts`.
+
+This is hardware input for UniXNU's device-tree conversion; it is not a claim
+that a Linux DTB can be passed to XNU as Apple ADT. The exact FDT dump stays in
+local evidence and is not committed.
 

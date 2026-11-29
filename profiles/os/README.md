@@ -1,6 +1,8 @@
 # OS profile input
 
-The selected profile is `ios-16.7.16-20H392`. It must be derived and reviewed
-from the local iPhone X IPSW before a kernel build is enabled. Do not substitute
-the iPadOS 17 profile or copy another device's board-specific patches.
+`ios-16.7.16-20H392` is pinned to the local iPhone X IPSW and Apple XNU
+8796.141.3. Its scope is the native-kernel build only. Prelink ABI, Apple ADT
+identity, kext closure and boot packaging remain unqualified; do not treat
+this profile as a complete iOS port. Do not substitute the iPadOS 17 profile
+or import another board's hardware patches.
 

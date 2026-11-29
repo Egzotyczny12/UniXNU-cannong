@@ -1,0 +1,29 @@
+# Kernel-only profile pinned from the local iPhone X IPSW.
+# Prelink ABI closure and Apple ADT identity require separate verification.
+
+["os"]
+name = "ios-16.7.16-20H392"
+ios_version = "16.7.16"
+darwin = "22.6.0"
+xnu_version = "8796.141.3"
+xnu_revision = "f625db25f47631424dc62ac1c3414b6e530f7e8a"
+driverkit_tag = "xnu-8796.141.3"
+trustcache_tag = "xnu-8796.101.5"
+abi = []
+
+["ipsw"]
+url = "https://updates.cdn-apple.com/2025FallFCS/fullrestores/122-77006/1158E502-D76D-4226-AA06-ED5E30CD1111/iPhone10,3,iPhone10,6_16.7.16_20H392_Restore.ipsw"
+product = "iPhone10,3"
+version = "16.7.16"
+build = "20H392"
+device_class = "d22ap"
+chip_id = 32789
+board_id = 6
+fetch = ["KernelCache", "DeviceTree", "StaticTrustCache"]
+
+["ipsw"."sha256"]
+# SHA-256 of the extracted KernelCache IM4P member in the local IPSW.
+"kernelcache.release.iphone10b" = "2d6a13d040aaf87cec09bb6906d43e9bd8cea951e43d1aa1cd62707dfdc5aaec"
+
+[kernel]
+# Native XNU build only. This is not a claim of a bootable iOS image.

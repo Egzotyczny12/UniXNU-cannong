@@ -1,5 +1,11 @@
+schema_version = 2
+
 [soc]
 name = "MT6853"
+description = "MediaTek MT6853 / Dimensity 800U; addresses verified from cannong active recovery FDT"
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu"]
 
 [kernel]
 config_fragments = ["soc:configs/mt6853.config"]
