@@ -1,0 +1,89 @@
+name: Cannong XNU kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      unixnu_ref:
+        description: UniXNU core branch, tag, or commit
+        required: true
+        default: main
+      xcode:
+        description: Xcode version installed on macos-26
+        required: true
+        default: "26.6"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cannong-kernel-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  kernel:
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode }}.app/Contents/Developer
+      DEVICE_DIR: ${{ github.workspace }}/device
+    steps:
+      - name: Check out UniXNU core
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ inputs.unixnu_ref }}
+          path: UniXNU
+          persist-credentials: false
+
+      - name: Check out this device scaffold
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: device
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+
+      - name: Check required kernel inputs
+        run: |
+          test -d "$DEVELOPER_DIR" || { echo "::error::Selected Xcode is not installed"; exit 1; }
+          test -f "$DEVICE_DIR/board.toml" || { echo "::error::board.toml is missing"; exit 1; }
+          test -f "$DEVICE_DIR/configs/cannong_defconfig" || { echo "::error::cannong_defconfig is missing"; exit 1; }
+          test -f "$DEVICE_DIR/profiles/os/ios-16.7.16-20H392/profile.toml" || {
+            echo "::error::Vendor the reviewed iOS 16.7.16 (20H392) profile before building"; exit 1;
+          }
+          test -f "$DEVICE_DIR/profiles/os/ios-16.7.16-20H392/configs/ios.config" || {
+            echo "::error::The iOS 16 kernel config fragment is missing"; exit 1;
+          }
+          test "$(grep -c 'example = false' "$DEVICE_DIR/board.toml")" -eq 1 || {
+            echo "::error::The board remains marked as an example until its inputs are complete"; exit 1;
+          }
+
+      - name: Install host tools
+        run: brew install llvm lld mtools dtc unifdef
+
+      - name: Install the vendored OS profile
+        run: cp -R "$DEVICE_DIR/profiles/os/ios-16.7.16-20H392" UniXNU/profiles/os/
+
+      - name: Resolve the device configuration
+        working-directory: UniXNU
+        run: ./unixnu defconfig cannong_defconfig -D "$DEVICE_DIR"
+
+      - name: Fetch pinned kernel sources
+        working-directory: UniXNU
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./unixnu fetch
+
+      - name: Build XNU kernel only
+        working-directory: UniXNU
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./unixnu build kernel
+
+      - name: Report scope
+        if: always()
+        run: |
+          echo "This workflow builds the XNU kernel only. It does not build UEFI or a boot image." >> "$GITHUB_STEP_SUMMARY"
+
