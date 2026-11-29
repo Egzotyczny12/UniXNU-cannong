@@ -1,5 +1,6 @@
 # No board-specific XNU hardware patch is justified for the native-kernel build.
 # MTK loader/platform changes remain outside XNU until the kernel handoff is measured.
 ../../../../../patches/xnu/local-availability.patch
+../../../../../patches/xnu/kernel-sdk-root.patch
 clang-8796-drop-removed-auto-var-init-flag.patch
 clang-8796-uio-aligned-stackbuf-element.patch
