@@ -1,6 +1,6 @@
 --- a/osfmk/kern/kpc.h
 +++ b/osfmk/kern/kpc.h
-@@ -153,18 +153,20 @@
+@@ -153,18 +153,26 @@
  #ifdef MACH_KERNEL_PRIVATE
  
  /* context switch callback for KPC */
@@ -18,6 +18,12 @@
  		kpc_off_cpu_internal(thread);
  	}
  }
++#else /* !KPC */
++static inline void
++kpc_off_cpu(thread_t thread)
++{
++	(void)thread;
++}
 +#endif /* KPC */
  
  #endif /* defined(MACH_KERNEL_PRIVATE) */
