@@ -1,0 +1,13 @@
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -33,4 +33,10 @@
+ #include <machine/asm.h>
+ #include "assym.s"
++#if defined(APPLE_ARM64_ARCH_FAMILY)
+ #include <arm64/tunables/tunables.s>
++#else
++/* Compile-only fallback. Add MT6853 CPU tunables before attempting boot. */
++.macro APPLY_TUNABLES midr, tmp1, tmp2
++.endm
++#endif
+ #include <arm64/exception_asm.h>
