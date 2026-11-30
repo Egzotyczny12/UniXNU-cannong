@@ -1,0 +1,18 @@
+--- a/scripts/build-arm-driver.py
++++ b/scripts/build-arm-driver.py
+@@ -38,6 +38,14 @@
+     parser.error('The isolated input fault requires verified block mode')
+ component = args.component
+-recipe = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
++recipe_dir = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT'
++recipe = next((candidate for candidate in (
++    recipe_dir / 'IOPlatformExpert.cpo.json',
++    recipe_dir / 'IOCPU.cpo.json',
++    recipe_dir / 'IOPMrootDomain.cpo.json',
++    recipe_dir / 'IOKitDebug.cpo.json',
++) if candidate.is_file()), None)
++if recipe is None:
++    raise SystemExit(f'No generic IOKit C++ compile record found in {recipe_dir}')
+ record = json.loads(recipe.read_text().strip().rstrip(','))
+ directory = 'GopFramebuffer' if runtime in ('NativeLegacyDisplay', 'NativeGOPPresenter') else 'AdrenoMetal' if runtime in ('NativeOfflineGPU', 'NativeOfflineAccelerator', 'NativeIOGPUProviderProbe') else identifier
+ filename = next((name for name in metadata.get('source_files', []) if name.endswith('.cpp')), runtime + '.cpp')

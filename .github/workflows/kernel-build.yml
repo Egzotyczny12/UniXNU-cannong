@@ -46,6 +46,8 @@ jobs:
         run: |
           git apply --check "$DEVICE_DIR/patches/unixnu/ios-deployment-patch-version.patch"
           git apply "$DEVICE_DIR/patches/unixnu/ios-deployment-patch-version.patch"
+          git apply --check "$DEVICE_DIR/patches/unixnu/armdt-platform-cxx-recipe-fallback.patch"
+          git apply "$DEVICE_DIR/patches/unixnu/armdt-platform-cxx-recipe-fallback.patch"
 
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
