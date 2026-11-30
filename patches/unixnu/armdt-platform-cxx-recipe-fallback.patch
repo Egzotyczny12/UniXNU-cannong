@@ -4,7 +4,7 @@
      parser.error('The isolated input fault requires verified block mode')
  component = args.component
 -recipe = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
-+recipe_dir = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT'
++recipe_dir = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/Kernel/DEVELOPMENT'
 +recipe = next((candidate for candidate in (
 +    recipe_dir / 'IOPlatformExpert.cpo.json',
 +    recipe_dir / 'IOCPU.cpo.json',
