@@ -1,18 +1,20 @@
 --- a/scripts/build-arm-driver.py
 +++ b/scripts/build-arm-driver.py
-@@ -38,6 +38,14 @@
+@@ -38,6 +38,16 @@
      parser.error('The isolated input fault requires verified block mode')
  component = args.component
 -recipe = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
-+recipe_dir = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/Kernel/DEVELOPMENT'
-+recipe = next((candidate for candidate in (
-+    recipe_dir / 'IOPlatformExpert.cpo.json',
-+    recipe_dir / 'IOCPU.cpo.json',
-+    recipe_dir / 'IOPMrootDomain.cpo.json',
-+    recipe_dir / 'IOKitDebug.cpo.json',
-+) if candidate.is_file()), None)
++recipe_root = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
++recipe_names = ('IOPlatformExpert.cpo.json', 'IOCPU.cpo.json',
++                'IOPMrootDomain.cpo.json', 'IOKitDebug.cpo.json')
++recipe = next((candidate for name in recipe_names
++               for candidate in recipe_root.rglob(name)
++               if '/iokit/' in candidate.as_posix().lower()), None) if recipe_root.is_dir() else None
 +if recipe is None:
-+    raise SystemExit(f'No generic IOKit C++ compile record found in {recipe_dir}')
++    found = sorted(str(path.relative_to(recipe_root)) for path in recipe_root.rglob('*.cpo.json')
++                   if '/iokit/' in path.as_posix().lower()) if recipe_root.is_dir() else []
++    raise SystemExit(f'No generic IOKit C++ compile record found under {recipe_root}; '
++                     f'IOKit compile records: {found[:20]}')
  record = json.loads(recipe.read_text().strip().rstrip(','))
  directory = 'GopFramebuffer' if runtime in ('NativeLegacyDisplay', 'NativeGOPPresenter') else 'AdrenoMetal' if runtime in ('NativeOfflineGPU', 'NativeOfflineAccelerator', 'NativeIOGPUProviderProbe') else identifier
  filename = next((name for name in metadata.get('source_files', []) if name.endswith('.cpp')), runtime + '.cpp')
