@@ -1,10 +1,14 @@
 --- a/osfmk/conf/files.arm64
 +++ b/osfmk/conf/files.arm64
-@@ -41,2 +41,2 @@
+@@ -40,4 +40,4 @@
+ osfmk/arm/arm_timer.c		standard
 -osfmk/arm/arm_init.c	optional config_pmap_ppl
 -osfmk/arm64/arm_vm_init.c	optional config_pmap_ppl
 +osfmk/arm/arm_init.c	standard
 +osfmk/arm64/arm_vm_init.c	standard
-@@ -53,1 +53,1 @@
+ osfmk/arm64/arm64_hypercall.c	standard
+@@ -52,3 +52,3 @@
+ osfmk/arm64/sleh.c			standard
 -osfmk/arm64/start.s	optional nos_arm_asm config_pmap_ppl
 +osfmk/arm64/start.s	optional nos_arm_asm
+ osfmk/arm64/pinst.s	optional nos_arm_asm
