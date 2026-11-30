@@ -1,0 +1,110 @@
+--- a/osfmk/kern/kpc.h
++++ b/osfmk/kern/kpc.h
+@@ -153,18 +153,20 @@
+ #ifdef MACH_KERNEL_PRIVATE
+ 
+ /* context switch callback for KPC */
+ 
++#if KPC
+ extern boolean_t kpc_off_cpu_active;
+ 
+ extern void kpc_off_cpu_internal(thread_t thread);
+ extern void kpc_off_cpu_update(void);
+ 
+ static inline void
+ kpc_off_cpu(thread_t thread)
+ {
+ 	if (__improbable(kpc_off_cpu_active)) {
+ 		kpc_off_cpu_internal(thread);
+ 	}
+ }
++#endif /* KPC */
+ 
+ #endif /* defined(MACH_KERNEL_PRIVATE) */
+--- a/osfmk/kperf/kperf.h
++++ b/osfmk/kperf/kperf.h
+@@ -142,10 +142,15 @@
+ }
+ 
+ static inline void
+ kperf_running_setup(processor_t processor, uint64_t now)
+ {
++#if KPERF
+ 	if (kperf_is_sampling()) {
+ 		extern void kptimer_running_setup(processor_t, uint64_t now);
+ 		kptimer_running_setup(processor, now);
+ 	}
++#else
++	(void)processor;
++	(void)now;
++#endif /* KPERF */
+ }
+--- a/bsd/kern/kern_ktrace.c
++++ b/bsd/kern/kern_ktrace.c
+@@ -207,9 +207,11 @@
+ 		ktrace_active_mask &= ~reset_mask;
+ 	}
+ 
++#if KPERF
+ 	if (reset_mask & KTRACE_KPERF) {
+ 		kperf_reset();
+ 	}
++#endif /* KPERF */
+ 	if (reset_mask & KTRACE_KDEBUG) {
+ 		kdebug_reset();
+ 	}
+@@ -365,7 +367,9 @@
+ ktrace_disable(ktrace_state_t state_to_match)
+ {
+ 	if (ktrace_state == state_to_match) {
+ 		kernel_debug_disable();
++#if KPERF
+ 		kperf_disable_sampling();
++#endif /* KPERF */
+ 	}
+ }
+@@ -389,9 +393,11 @@
+ 	}
+ 
+ 	if (ktrace_state != KTRACE_STATE_OFF) {
++#if KPERF
+ 		if (ktrace_active_mask & config_mask & KTRACE_KPERF) {
+ 			kperf_reset();
+ 		}
++#endif /* KPERF */
+ 		if (ktrace_active_mask & config_mask & KTRACE_KDEBUG) {
+ 			kdebug_reset();
+ 		}
+@@ -501,8 +507,10 @@
+ 		} else {
+ 			if (ktrace_state == KTRACE_STATE_BG) {
++#if KPERF
+ 				if (ktrace_active_mask & KTRACE_KPERF) {
+ 					kperf_reset();
+ 				}
++#endif /* KPERF */
+ 				if (ktrace_active_mask & KTRACE_KDEBUG) {
+ 					kdebug_reset();
+ 				}
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -10483,6 +10483,6 @@
+ 				panic("%s: page is not managed; addr: 0x%016llx", __func__, paddr);
+ 			}
+ 
+-			CleanPoC_DcacheRegion_Force_nopreempt_nohid(phystokv(paddr), PAGE_SIZE);
++			CleanPoC_DcacheRegion(phystokv(paddr), PAGE_SIZE);
+ 
+ 			page_index++;
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -2143,7 +2143,9 @@
+ 	arm_vm_physmap_init(args);
+ 	set_mmu_ttb_alternate(cpu_ttep & TTBR_BADDR_MASK);
+ 
++#if XNU_MONITOR
+ 	ml_enable_monitor();
++#endif /* XNU_MONITOR */
+ 
+ 	set_mmu_ttb(invalid_ttep & TTBR_BADDR_MASK);
+ 
