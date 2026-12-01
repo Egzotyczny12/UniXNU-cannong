@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import tomllib
 
@@ -123,6 +124,131 @@ def recovery_mblocks(raw, fixed):
     return records
 
 
+def parse_proc_iomem_system_ram(text):
+    """Parse top-level Linux System RAM rows as inclusive ranges."""
+    result = []
+    for line in text.splitlines():
+        if 'System RAM' not in line:
+            continue
+        match = re.fullmatch(r'([0-9a-fA-F]+)-([0-9a-fA-F]+) : System RAM', line)
+        if not match:
+            raise ValueError('malformed /proc/iomem System RAM row')
+        start, last = (int(value, 16) for value in match.groups())
+        if last < start or last >= 1 << 64:
+            raise ValueError('invalid /proc/iomem System RAM range')
+        result.append(dict(base=start, size=last - start + 1))
+    if not result:
+        raise ValueError('/proc/iomem has no System RAM rows')
+    previous_end = -1
+    for item in result:
+        start, end = interval(item, 'System RAM')
+        if start < previous_end:
+            raise ValueError('/proc/iomem System RAM rows overlap or are unsorted')
+        previous_end = end
+    return result
+
+
+def validate_adb_snapshot(snapshot, observed_fdt=None):
+    """Validate read-only Linux/recovery observations without treating them as LK state."""
+    if not isinstance(snapshot, dict):
+        raise ValueError('ADB snapshot must be an object')
+    if snapshot.get('schema_version') != 1 or snapshot.get('scope') != 'linux-recovery-only':
+        raise ValueError('ADB snapshot schema/scope is not recognized')
+    fdt = snapshot.get('fdt', {})
+    if not isinstance(fdt, dict): raise ValueError('ADB snapshot FDT record must be an object')
+    sha = fdt.get('sha256', '')
+    if not isinstance(sha, str) or len(sha) != 64 or any(c not in '0123456789abcdef' for c in sha):
+        raise ValueError('invalid ADB snapshot FDT digest')
+    if type(fdt.get('bytes')) is not int or fdt['bytes'] < 40:
+        raise ValueError('invalid ADB snapshot FDT length')
+    hardware = fdt.get('hardware')
+    if not isinstance(hardware, dict) or not isinstance(hardware.get('memory'), list) or not hardware['memory'] or \
+            not isinstance(hardware.get('fixed_reservations'), list) or \
+            not isinstance(hardware.get('dynamic_reservations'), list) or \
+            not isinstance(hardware.get('cpus'), list) or \
+            type(hardware.get('gic_redistributor_regions')) is not int or \
+            type(hardware.get('gic_stride_declared')) is not bool or \
+            type(hardware.get('timer_frequency_fdt')) is not int or \
+            hardware.get('model') != 'MT6853T' or \
+            hardware.get('compatible') != ['mediatek,MT6853']:
+        raise ValueError('ADB snapshot FDT identity mismatch')
+    capture = snapshot.get('capture', {})
+    if not isinstance(capture, dict): raise ValueError('ADB snapshot capture metadata must be an object')
+    if capture.get('bootmode') != 'recovery' or capture.get('product_device') != 'cannon' or \
+            capture.get('board_platform') != 'mt6853' or capture.get('shell_uid') != 0:
+        raise ValueError('ADB snapshot does not match the identified root recovery target')
+    if observed_fdt is not None:
+        if digest(observed_fdt) != sha or len(observed_fdt) != fdt['bytes'] or extract_fdt(observed_fdt) != hardware:
+            raise ValueError('provided recovery FDT differs from recorded ADB snapshot')
+    ram = snapshot.get('proc_iomem_system_ram', [])
+    if not isinstance(ram, list) or not ram:
+        raise ValueError('ADB snapshot lacks positive /proc/iomem RAM ranges')
+    bank = interval(hardware['memory'][0], 'ADB snapshot DRAM')
+    previous_end, total = -1, 0
+    for item in ram:
+        if not isinstance(item, dict): raise ValueError('ADB System RAM range must be an object')
+        start, end = interval(item, 'ADB snapshot System RAM')
+        if start < previous_end or start < bank[0] or end > bank[1]:
+            raise ValueError('ADB snapshot System RAM is overlapping or outside its FDT bank')
+        previous_end, total = end, total + item['size']
+    if total != snapshot.get('proc_iomem_total_bytes'):
+        raise ValueError('ADB snapshot /proc/iomem total mismatch')
+    cpu = snapshot.get('linux_cpu', {})
+    if not isinstance(cpu, dict): raise ValueError('ADB CPU observation must be an object')
+    cpu_ids = cpu.get('online_ids')
+    parts = cpu.get('part_by_processor')
+    if cpu_ids != list(range(8)) or not isinstance(parts, dict) or \
+            set(parts) != {str(i) for i in cpu_ids}:
+        raise ValueError('ADB CPU online/topology observation is incomplete')
+    part_by_compatible = {'arm,cortex-a55': 0xd05, 'arm,cortex-a76': 0xd0b}
+    try:
+        expected_parts = [part_by_compatible[item['compatible']] for item in hardware['cpus']]
+    except (KeyError, TypeError):
+        raise ValueError('ADB snapshot FDT has an unsupported CPU topology')
+    if len(expected_parts) != len(cpu_ids):
+        raise ValueError('Linux CPU count differs from the recovery FDT topology')
+    if [parts[str(i)] for i in cpu_ids] != expected_parts:
+        raise ValueError('Linux CPU part IDs disagree with the recovery FDT topology')
+    irqs = snapshot.get('linux_gic_irq_observations', [])
+    if not isinstance(irqs, list) or not all(isinstance(item, dict) for item in irqs):
+        raise ValueError('Linux GIC IRQ observations must be a list of objects')
+    if not all(type(item.get('intid')) is int and isinstance(item.get('device'), str) and
+               isinstance(item.get('controller'), str) for item in irqs):
+        raise ValueError('Linux GIC IRQ observation has invalid fields')
+    if {(item.get('intid'), item.get('device'), item.get('controller')) for item in irqs} != {
+            (27, 'arch_timer', 'GICv3'), (265, 'mtk-clkevt', 'GICv3')}:
+        raise ValueError('Linux GIC timer interrupt observations are incomplete')
+    timer = snapshot.get('linux_timer', {})
+    if not isinstance(timer, dict): raise ValueError('Linux timer observation must be an object')
+    if timer.get('current_clocksource') != 'arch_sys_counter' or timer.get('counter_frequency_measured') is not False:
+        raise ValueError('Linux timer observation overstates its frequency evidence')
+    if snapshot.get('lk_handoff_qualified') is not False:
+        raise ValueError('ADB snapshot cannot qualify LK handoff')
+    return dict(status='OBSERVED_ONLY', scope='Linux recovery snapshot; not LK handoff evidence',
+                fdt_sha256=sha, fdt_bytes=fdt['bytes'], dram_bank_bytes=bank[1] - bank[0],
+                fixed_reservations=len(hardware['fixed_reservations']),
+                dynamic_reservation_requests=len(hardware['dynamic_reservations']),
+                capture_mode=capture['bootmode'], device_model=capture['product_model'],
+                board_platform=capture['board_platform'], bootloader_property=capture['bootloader_property'],
+                kernel_release=capture['kernel_release'],
+                system_release=capture.get('system_release'),
+                build_metadata_consistent=(str(capture.get('system_release')) in capture.get('build_fingerprint', '')),
+                system_ram_ranges=len(ram), system_ram_total_bytes=total,
+                online_cpus=cpu_ids, cpu_part_ids=parts,
+                gic_redistributor_regions=hardware['gic_redistributor_regions'],
+                gic_stride_declared=hardware['gic_stride_declared'],
+                timer_fdt_frequency_hz=hardware['timer_frequency_fdt'],
+                linux_clocksource=timer['current_clocksource'],
+                timer_counter_frequency_measured=False,
+                gic_linux_irq_observations=snapshot.get('linux_gic_irq_observations', []),
+                capture=capture, fdt=fdt, system_ram_intervals=ram,
+                linux_cpu=cpu, linux_timer=timer,
+                blockers=['LK entry registers and physical placements are not observed',
+                          'System RAM and reservations are from the currently running Linux recovery, not LK',
+                          'Linux clocksource/FDT timer frequency do not measure XNU timebase semantics',
+                          'GIC Linux IRQ routing does not qualify Apple ADT or XNU early interrupt support'])
+
+
 def extract_fdt(blob):
     nodes, reserved_map = fdt_nodes(blob)
     root = nodes['/']
@@ -239,7 +365,7 @@ def candidate_adt(evidence):
                      adt_node('defaults'), adt_node('options')])
 
 
-def adt_data_package(evidence, adt_report, memory_report, lk_report):
+def adt_data_package(evidence, adt_report, memory_report, lk_report, linux_snapshot_report):
     """Machine-readable ADT inputs split by evidence source and runtime gaps."""
     hw = evidence['hardware']
     confirmed = {
@@ -266,13 +392,14 @@ def adt_data_package(evidence, adt_report, memory_report, lk_report):
             'mblock_info': hw['recovery_mblocks'],
         },
         'dram_bank': hw['memory'],
+        'linux_recovery_snapshot': linux_snapshot_report,
     }
     runtime = [
         'LK CurrentEL, SCTLR_EL1, MPIDR_EL1 and shim entry physical address',
         'live FDT physical address, size and initrd properties at LK handoff',
         'System RAM interval snapshot and active dynamic reservation placements',
         'LK/shim/payload/XNU ownership and lifetimes',
-        'running CPU identity, XNU timebase semantics and measured counter frequency',
+        'LK boot CPU MPIDR/affinity, XNU CPU identity and measured counter frequency',
         'GIC redistributor frame layout and early XNU interrupt path',
         'runtime entropy, volatile NVRAM proxy, watchdog state and recovery procedure',
     ]
@@ -483,9 +610,13 @@ def readiness_matrix(blockers, passed=()):
     return dict(status='BLOCKED', jump_authorized=False, conditions=conditions)
 
 
-def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, active_fdt=None, shim_image=None):
+def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, active_fdt=None,
+            observed_fdt=None, shim_image=None):
     paths = loader_config['preparation']
     evidence = json.loads(bounded(root, paths['evidence']).read_text())
+    adb_snapshot = json.loads(bounded(root, paths['adb_observation']).read_text())
+    linux_snapshot = validate_adb_snapshot(adb_snapshot,
+                                           observed_fdt.read_bytes() if observed_fdt is not None else None)
     adt_cfg, memory_cfg, lk_cfg = [tomllib.loads(bounded(root, paths[k]).read_text()) for k in ('adt', 'memory', 'lk')]
     if loader_config['handoff_enabled'] or any(loader_config[k] for k in ('physical_base', 'memory_size', 'adt_size')):
         raise ValueError('this stage cannot enable a runtime handoff')
@@ -505,12 +636,13 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
     lk = validate_lk(lk_cfg, memory_cfg, image=shim_image,
                      payload_size=kernel_info.get('payload_bytes') if kernel_info else None)
     blockers = sorted(set(adt['blockers'] + memory['blockers'] + lk['blockers']))
-    package = adt_data_package(evidence, adt, memory, lk)
+    package = adt_data_package(evidence, adt, memory, lk, linux_snapshot)
     readiness = readiness_matrix(blockers, ('adt_structure', 'memory_layout_structure',
                                              'lk_contract_structure',
                                              *(['mapple_container_structure'] if kernel_info and kernel_info.get('mapple_container', {}).get('valid') else [])))
     report = dict(schema_version=1, mode='offline-preparation-only', hardware_qualified=False,
                   handoff_enabled=False, boot_verified=False, active_fdt_checked=active_fdt is not None,
+                  adb_snapshot=linux_snapshot, adb_snapshot_fdt_checked=observed_fdt is not None,
                   inputs=dict(native_sha256=kernel_info.get('native_sha256') if kernel_info else None,
                               kernel_entry_va=kernel_info.get('entry_va') if kernel_info else None,
                               shim_sha256=digest(shim_image) if shim_image is not None else None,

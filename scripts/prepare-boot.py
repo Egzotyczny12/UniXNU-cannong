@@ -51,18 +51,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--artifact-dir', type=Path)
     parser.add_argument('--active-fdt', type=Path)
+    parser.add_argument('--observed-fdt', type=Path,
+                        help='check the separately recorded Linux/recovery FDT observation; never qualifies LK')
     parser.add_argument('--out', type=Path, default=ROOT / 'out/boot-preparation')
     parser.add_argument('--require-qualified', action='store_true')
     args = parser.parse_args()
     out = args.out.resolve()
     if not out.is_relative_to(ROOT / 'out'): raise ValueError('output must stay inside repository out/')
-    for path in (args.artifact_dir, args.active_fdt):
+    for path in (args.artifact_dir, args.active_fdt, args.observed_fdt):
         if path and not path.resolve().is_relative_to(ROOT.parent): raise ValueError('input outside workspace')
     config = tomllib.loads((ROOT / 'loader/mapple/loader.toml').read_text())
     evidence = json.loads(bounded(ROOT, config['preparation']['evidence']).read_text())
     kernel, shim, image = artifact_inputs(args.artifact_dir.resolve(), evidence) if args.artifact_dir else (None, None, None)
     result = prepare(ROOT, config, out, kernel_info=kernel, shim_info=shim,
-                     active_fdt=args.active_fdt, shim_image=image)
+                     active_fdt=args.active_fdt, observed_fdt=args.observed_fdt, shim_image=image)
     print(json.dumps(dict(preparation_valid=True, hardware_qualified=False, handoff_enabled=False,
                          readiness=result['readiness'], blockers=len(result['blockers']),
                          report=str(out / 'preparation-report.json')), indent=2))

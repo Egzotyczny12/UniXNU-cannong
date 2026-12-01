@@ -1,0 +1,596 @@
+{
+  "schema_version": 1,
+  "scope": "linux-recovery-only",
+  "capture": {
+    "transport": "ADB; one attached target identified as device=cannon, model=Redmi Note 9T",
+    "shell_uid": 0,
+    "bootmode": "recovery",
+    "bootloader_property": "unknown",
+    "product_device": "cannon",
+    "product_model": "Redmi Note 9T",
+    "product_name": "fox_cannon",
+    "board_platform": "mt6853",
+    "kernel_release": "4.14.186-perf-g7c6a9bff2dc6",
+    "build_fingerprint": "Redmi/cannong_global/cannong:12/SP1A.210812.016/V13.0.3.0.SJEMIXM:user/release-keys",
+    "system_release": "15",
+    "system_sdk": 32,
+    "vendor_build_fingerprint": "Redmi/fox_cannon/cannon:12/SP2A.220405.004/gsuzeda07241218:eng/test-keys",
+    "cpu_abi": "arm64-v8a",
+    "memtotal_kib": 3900840,
+    "cma_total_kib": 458752
+  },
+  "fdt": {
+    "bytes": 255822,
+    "sha256": "5d3ea5c763c0cd65196766d74dcfe43374ada0879be719316b7e02775d40ec1a",
+    "hardware": {
+      "model": "MT6853T",
+      "compatible": [
+        "mediatek,MT6853"
+      ],
+      "recovery_initrd": {
+        "start": 1204289536,
+        "end_exclusive": 1240998919,
+        "property_bytes": 4
+      },
+      "cpu_map": {
+        "cluster0/core0": 0,
+        "cluster0/core1": 256,
+        "cluster0/core2": 512,
+        "cluster0/core3": 768,
+        "cluster0/core4": 1024,
+        "cluster0/core5": 1280,
+        "cluster1/core0": 1536,
+        "cluster1/core1": 1792
+      },
+      "recovery_mblocks": {
+        "dramc-rk0": {
+          "base": 3221221376,
+          "size": 4096
+        },
+        "dramc-rk1": {
+          "base": 5368705024,
+          "size": 4096
+        },
+        "emi_mbist_buf": {
+          "base": 2147479552,
+          "size": 4096
+        },
+        "gz": {
+          "base": 2128609280,
+          "size": 16777216
+        },
+        "gz-log": {
+          "base": 2126512128,
+          "size": 266240
+        },
+        "log_store": {
+          "base": 2147217408,
+          "size": 262144
+        },
+        "atf-reserved": {
+          "base": 1289748480,
+          "size": 2097152
+        },
+        "atf-ramdump-reserved": {
+          "base": 3220635648,
+          "size": 524288
+        },
+        "atf-log-reserved": {
+          "base": 3219128320,
+          "size": 262144
+        },
+        "tee-secmem": {
+          "base": 2122317824,
+          "size": 4194304
+        },
+        "SSPM-reserved": {
+          "base": 2146107392,
+          "size": 1048576
+        },
+        "tee_log_reserved": {
+          "base": 3217031168,
+          "size": 131072
+        },
+        "tee_ree_reserved": {
+          "base": 2109734912,
+          "size": 12582912
+        },
+        "tee-reserved": {
+          "base": 1879048192,
+          "size": 62914560
+        },
+        "MCUPM-reserved": {
+          "base": 2127560704,
+          "size": 1048576
+        },
+        "PICACHU": {
+          "base": 1609564160,
+          "size": 524288
+        },
+        "aee_debug_kinfo": {
+          "base": 1291845632,
+          "size": 65536
+        },
+        "pstore": {
+          "base": 1291911168,
+          "size": 917504
+        },
+        "minirdump": {
+          "base": 1292828672,
+          "size": 65536
+        },
+        "pl-drambuf": {
+          "base": 1293942784,
+          "size": 1048576
+        },
+        "pl-boottag": {
+          "base": 1294991360,
+          "size": 1048576
+        },
+        "lk_heap_mblock": {
+          "base": 3112173568,
+          "size": 104857600
+        },
+        "lk_addr_mb": {
+          "base": 1279262720,
+          "size": 6291456
+        },
+        "scratch_addr_mb": {
+          "base": 1308622848,
+          "size": 268435456
+        },
+        "framebuffer": {
+          "base": 2078801920,
+          "size": 30932992
+        },
+        "logo_db_addr_pa": {
+          "base": 2062024704,
+          "size": 16777216
+        },
+        "tempfb_addr": {
+          "base": 2051670016,
+          "size": 10305536
+        },
+        "dtb_kernel_addr_mb": {
+          "base": 1271398400,
+          "size": 524288
+        },
+        "kernel_addr_mb": {
+          "base": 1074266112,
+          "size": 130023424
+        },
+        "ramdisk_addr_mb": {
+          "base": 1204289536,
+          "size": 67108864
+        },
+        "DPM-reserved": {
+          "base": 4293263360,
+          "size": 1638400
+        }
+      },
+      "boot_cpuid_phys_header": 0,
+      "kaslr_seed_bytes": 8,
+      "gic_redistributor_regions": 1,
+      "gic_stride_declared": false,
+      "memory": [
+        {
+          "base": 1073741824,
+          "size": 4294967296
+        }
+      ],
+      "fixed_reservations": [
+        {
+          "name": "/reserved-memory/mblock-21-DPM-reserved",
+          "base": 4293263360,
+          "size": 1638400
+        },
+        {
+          "name": "/reserved-memory/mblock-20-framebuffer",
+          "base": 2078801920,
+          "size": 30932992
+        },
+        {
+          "name": "/reserved-memory/mblock-19-minirdump",
+          "base": 1292828672,
+          "size": 65536
+        },
+        {
+          "name": "/reserved-memory/mblock-18-pstore",
+          "base": 1291911168,
+          "size": 917504
+        },
+        {
+          "name": "/reserved-memory/mblock-17-aee_debug_kinfo",
+          "base": 1291845632,
+          "size": 65536
+        },
+        {
+          "name": "/reserved-memory/mblock-16-PICACHU",
+          "base": 1609564160,
+          "size": 524288
+        },
+        {
+          "name": "/reserved-memory/mblock-15-MCUPM-reserved",
+          "base": 2127560704,
+          "size": 1048576
+        },
+        {
+          "name": "/reserved-memory/mblock-14-tee-reserved",
+          "base": 1879048192,
+          "size": 62914560
+        },
+        {
+          "name": "/reserved-memory/mblock-13-tee_ree_reserved",
+          "base": 2109734912,
+          "size": 12582912
+        },
+        {
+          "name": "/reserved-memory/mblock-12-tee_log_reserved",
+          "base": 3217031168,
+          "size": 131072
+        },
+        {
+          "name": "/reserved-memory/mblock-11-SSPM-reserved",
+          "base": 2146107392,
+          "size": 1048576
+        },
+        {
+          "name": "/reserved-memory/mblock-10-tee-secmem",
+          "base": 2122317824,
+          "size": 4194304
+        },
+        {
+          "name": "/reserved-memory/mblock-9-atf-log-reserved",
+          "base": 3219128320,
+          "size": 262144
+        },
+        {
+          "name": "/reserved-memory/mblock-8-atf-ramdump-reserved",
+          "base": 3220635648,
+          "size": 524288
+        },
+        {
+          "name": "/reserved-memory/mblock-7-atf-reserved",
+          "base": 1289748480,
+          "size": 2097152
+        },
+        {
+          "name": "/reserved-memory/mblock-6-log_store",
+          "base": 2147217408,
+          "size": 262144
+        },
+        {
+          "name": "/reserved-memory/mblock-5-gz-log",
+          "base": 2126512128,
+          "size": 266240
+        },
+        {
+          "name": "/reserved-memory/mblock-4-gz",
+          "base": 2128609280,
+          "size": 16777216
+        },
+        {
+          "name": "/reserved-memory/mblock-3-emi_mbist_buf",
+          "base": 2147479552,
+          "size": 4096
+        },
+        {
+          "name": "/reserved-memory/mblock-2-dramc-rk1",
+          "base": 5368705024,
+          "size": 4096
+        },
+        {
+          "name": "/reserved-memory/mblock-1-dramc-rk0",
+          "base": 3221221376,
+          "size": 4096
+        }
+      ],
+      "dynamic_reservations": [
+        {
+          "name": "/reserved-memory/zone-movable-cma-memory",
+          "size": 889192448,
+          "alignment": 16777216,
+          "alloc_ranges": [
+            {
+              "base": 3221225472,
+              "size": 17179869184
+            }
+          ]
+        },
+        {
+          "name": "/reserved-memory/reserve-memory-dram_r1_dummy_read",
+          "size": 4096,
+          "alignment": 4096,
+          "alloc_ranges": [
+            {
+              "base": 3221225472,
+              "size": 268435456
+            }
+          ]
+        },
+        {
+          "name": "/reserved-memory/reserve-memory-dram_r0_dummy_read",
+          "size": 4096,
+          "alignment": 4096,
+          "alloc_ranges": [
+            {
+              "base": 1610088448,
+              "size": 268959744
+            }
+          ]
+        },
+        {
+          "name": "/reserved-memory/reserve-memory-ssmr",
+          "size": 4096,
+          "alignment": 4096,
+          "alloc_ranges": [
+            {
+              "base": 3221225472,
+              "size": 17179869184
+            }
+          ]
+        },
+        {
+          "name": "/reserved-memory/ion-carveout-heap",
+          "size": 49152,
+          "alignment": 4096,
+          "alloc_ranges": [
+            {
+              "base": 1073741824,
+              "size": 2147483648
+            }
+          ]
+        },
+        {
+          "name": "/reserved-memory/consys-reserve-memory",
+          "size": 4194304,
+          "alignment": 16777216,
+          "alloc_ranges": [
+            {
+              "base": 1073741824,
+              "size": 2147483648
+            }
+          ]
+        },
+        {
+          "name": "/reserved-memory/wifi-reserve-memory",
+          "size": 6291456,
+          "alignment": 16777216,
+          "alloc_ranges": [
+            {
+              "base": 1073741824,
+              "size": 2147483648
+            }
+          ]
+        },
+        {
+          "name": "/reserved-memory/reserve-memory-adsp_share",
+          "size": 16777216,
+          "alignment": 65536,
+          "alloc_ranges": [
+            {
+              "base": 1073741824,
+              "size": 1073741824
+            }
+          ]
+        },
+        {
+          "name": "/reserved-memory/reserve-memory-scp_share",
+          "size": 3145728,
+          "alignment": 16777216,
+          "alloc_ranges": [
+            {
+              "base": 1342177280,
+              "size": 1073741824
+            }
+          ]
+        },
+        {
+          "name": "/reserved-memory/reserve-memory-sspm_share",
+          "size": 5308416,
+          "alignment": 65536,
+          "alloc_ranges": [
+            {
+              "base": 1073741824,
+              "size": 1610612736
+            }
+          ]
+        },
+        {
+          "name": "/reserved-memory/reserve-memory-mcupm_share",
+          "size": 6356992,
+          "alignment": 65536,
+          "alloc_ranges": [
+            {
+              "base": 1073741824,
+              "size": 1610612736
+            }
+          ]
+        }
+      ],
+      "header_reservations": [],
+      "cpus": [
+        {
+          "affinity": 0,
+          "compatible": "arm,cortex-a55"
+        },
+        {
+          "affinity": 256,
+          "compatible": "arm,cortex-a55"
+        },
+        {
+          "affinity": 512,
+          "compatible": "arm,cortex-a55"
+        },
+        {
+          "affinity": 768,
+          "compatible": "arm,cortex-a55"
+        },
+        {
+          "affinity": 1024,
+          "compatible": "arm,cortex-a55"
+        },
+        {
+          "affinity": 1280,
+          "compatible": "arm,cortex-a55"
+        },
+        {
+          "affinity": 1536,
+          "compatible": "arm,cortex-a76"
+        },
+        {
+          "affinity": 1792,
+          "compatible": "arm,cortex-a76"
+        }
+      ],
+      "gic_reg": [
+        {
+          "base": 201326592,
+          "size": 262144
+        },
+        {
+          "base": 201588736,
+          "size": 2097152
+        },
+        {
+          "base": 206820968,
+          "size": 256
+        }
+      ],
+      "timer_frequency_fdt": 13000000,
+      "timer_interrupts": [
+        1,
+        13,
+        4,
+        1,
+        14,
+        4,
+        1,
+        11,
+        4,
+        1,
+        10,
+        4
+      ],
+      "psci_method": "smc"
+    }
+  },
+  "proc_iomem_system_ram": [
+    {
+      "base": 1073741824,
+      "size": 216006656
+    },
+    {
+      "base": 1292894208,
+      "size": 316669952
+    },
+    {
+      "base": 1610088448,
+      "size": 268959744
+    },
+    {
+      "base": 1941962752,
+      "size": 120061952
+    },
+    {
+      "base": 2078801920,
+      "size": 30932992
+    },
+    {
+      "base": 2126512128,
+      "size": 1048576
+    },
+    {
+      "base": 2145386496,
+      "size": 720896
+    },
+    {
+      "base": 2147155968,
+      "size": 323584
+    },
+    {
+      "base": 2147483648,
+      "size": 251658240
+    },
+    {
+      "base": 2402287616,
+      "size": 270401536
+    },
+    {
+      "base": 2684354560,
+      "size": 503316480
+    },
+    {
+      "base": 3191865344,
+      "size": 12582912
+    },
+    {
+      "base": 3210739712,
+      "size": 6291456
+    },
+    {
+      "base": 3217162240,
+      "size": 1966080
+    },
+    {
+      "base": 3219390464,
+      "size": 1245184
+    },
+    {
+      "base": 3221159936,
+      "size": 12288
+    },
+    {
+      "base": 3221225472,
+      "size": 1072037888
+    },
+    {
+      "base": 4294901760,
+      "size": 1073799168
+    }
+  ],
+  "proc_iomem_total_bytes": 4148035584,
+  "linux_cpu": {
+    "online_ids": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "part_by_processor": {
+      "0": 3333,
+      "1": 3333,
+      "2": 3333,
+      "3": 3333,
+      "4": 3333,
+      "5": 3333,
+      "6": 3339,
+      "7": 3339
+    },
+    "implementer": "0x41"
+  },
+  "linux_gic_irq_observations": [
+    {
+      "intid": 27,
+      "trigger": "Level",
+      "device": "arch_timer",
+      "controller": "GICv3"
+    },
+    {
+      "intid": 265,
+      "trigger": "Level",
+      "device": "mtk-clkevt",
+      "controller": "GICv3"
+    }
+  ],
+  "linux_timer": {
+    "current_clocksource": "arch_sys_counter",
+    "counter_frequency_measured": false,
+    "timer_list_readable": true
+  },
+  "lk_handoff_qualified": false
+}

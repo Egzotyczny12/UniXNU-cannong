@@ -4,7 +4,7 @@ Captured from the connected `cannong` recovery through read-only ADB access.
 The binary FDT is kept locally at `../local-evidence/cannong-recovery-active.dtb`
 and is intentionally not tracked here.
 
-## Active FDT
+## Recorded active FDT (baseline snapshot)
 
 - Root: `model = "MT6853T"`, `compatible = "mediatek,MT6853"`.
 - `/memory`: base `0x40000000`, size `0x100000000` (4 GiB), end-exclusive
@@ -49,8 +49,13 @@ contain final physical addresses in this dump.
 
 ## Comparison and limits
 
-`/proc/iomem` lists 19 `System RAM` ranges totalling 4,135,456,768 bytes
-(about 3.85 GiB) inside the FDT's 4-GiB span. The gaps at `0x5ff00000`,
+The earlier `/proc/iomem` capture listed 19 `System RAM` ranges totalling
+4,135,456,768 bytes (about 3.85 GiB) inside the FDT's 4-GiB span. A later
+read-only ADB capture is preserved separately in
+[`adb-observation.json`](../loader/mapple/boot/adb-observation.json): it lists
+18 ranges totalling 4,148,035,584 bytes. Do not combine the two snapshots;
+both describe a running Linux recovery environment, not memory ownership at LK
+entry. In the earlier capture, the gaps at `0x5ff00000`,
 `0x70000000`, `0x7dc00000–0x7ebfffff`, `0x7feb0000`, `0x7ffff000`,
 `0xbfc00000`, `0xbfe00000`, `0xbff70000`, `0xffe60000`, and the final page
 at `0x13ffff000` match named fixed FDT reservations. The FDT's pstore/AEE,
@@ -58,7 +63,7 @@ framebuffer, log-store, and some secure ranges can still overlap `/proc/iomem`
 entries labelled `System RAM`; the label alone does not mean the region is
 available for reuse.
 
-Other gaps (`0x7ae80000–0x7be7ffff`, `0x8e000000–0x8e2fffff`,
+Other gaps in that earlier capture (`0x7ae80000–0x7be7ffff`, `0x8e000000–0x8e2fffff`,
 `0x8f000000–0x8fbfffff`, `0x9f4e0000–0x9fffffff`,
 `0xbe000000–0xbe5fffff`, `0xbf000000–0xbf3fffff`, and
 `0xbfff3000–0xbfffefff`) are not fully explained by the active FDT's fixed

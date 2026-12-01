@@ -2,7 +2,8 @@ schema_version = 1
 status = "unassigned"
 page_size = 4096
 # All ranges are [base, base+size). No numerical load address is assigned here.
-# A complete positive /proc/iomem System RAM list is not currently stored.
+# An ADB Linux/recovery /proc/iomem snapshot is stored in adb-observation.json;
+# it is not an LK-entry map and must not be used to assign a DarwinBoot window.
 system_ram = []
 # Resolve every enabled size-only recovery reservation or prove it inactive.
 dynamic_allocations = []

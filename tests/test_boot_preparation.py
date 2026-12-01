@@ -71,6 +71,59 @@ class RecoveryEvidenceTests(unittest.TestCase):
             boot.recovery_initrd({'linux,initrd-start': bytes(4), 'linux,initrd-end': bytes(8)})
 
 
+class AdbObservationTests(unittest.TestCase):
+    def setUp(self):
+        self.snapshot = json.loads((ROOT / 'loader/mapple/boot/adb-observation.json').read_text())
+
+    def test_proc_iomem_parser_converts_inclusive_sorted_rows(self):
+        self.assertEqual(boot.parse_proc_iomem_system_ram(
+            '40000000-40ffffff : System RAM\n  40080000-400fffff : Kernel code\n'
+            '41000000-41ffffff : System RAM\n'),
+            [dict(base=0x40000000, size=0x1000000), dict(base=0x41000000, size=0x1000000)])
+
+    def test_proc_iomem_parser_rejects_malformed_overlapping_or_missing_rows(self):
+        for sample in ('System RAM', '40000000-3fffffff : System RAM',
+                       '40000000-40ffffff : System RAM\n40080000-41ffffff : System RAM', ''):
+            with self.subTest(sample=sample), self.assertRaises(ValueError):
+                boot.parse_proc_iomem_system_ram(sample)
+
+    def test_current_recovery_snapshot_is_valid_but_not_lk_qualification(self):
+        report = boot.validate_adb_snapshot(self.snapshot)
+        self.assertEqual(report['status'], 'OBSERVED_ONLY')
+        self.assertEqual(report['system_ram_ranges'], 18)
+        self.assertEqual(report['online_cpus'], list(range(8)))
+        self.assertEqual(report['cpu_part_ids']['0'], 0xd05)
+        self.assertEqual(report['cpu_part_ids']['6'], 0xd0b)
+        self.assertEqual(report['gic_linux_irq_observations'][0]['intid'], 27)
+        self.assertEqual(report['gic_linux_irq_observations'][1]['intid'], 265)
+        self.assertEqual(report['capture_mode'], 'recovery')
+        self.assertEqual(report['bootloader_property'], 'unknown')
+        self.assertFalse(report['build_metadata_consistent'])
+        self.assertFalse(report['timer_counter_frequency_measured'])
+        self.assertFalse(self.snapshot['lk_handoff_qualified'])
+
+    def test_optional_fdt_input_must_match_snapshot_digest_and_structure(self):
+        with self.assertRaisesRegex(ValueError, 'differs from recorded'):
+            boot.validate_adb_snapshot(self.snapshot, bytes(self.snapshot['fdt']['bytes']))
+        for malformed in (None, [], {**self.snapshot, 'fdt': None},
+                          {**self.snapshot, 'proc_iomem_system_ram': None}):
+            with self.subTest(malformed=type(malformed).__name__), self.assertRaises(ValueError):
+                boot.validate_adb_snapshot(malformed)
+
+    def test_recovery_snapshot_fdt_is_distinct_and_variable_fields_do_not_replace_baseline(self):
+        current = self.snapshot['fdt']['hardware']
+        baseline = EVIDENCE['hardware']
+        self.assertNotEqual(self.snapshot['fdt']['sha256'], EVIDENCE['active_fdt_sha256'])
+        current_cma = next(r for r in current['dynamic_reservations'] if r['name'].endswith('zone-movable-cma-memory'))
+        baseline_cma = next(r for r in baseline['dynamic_reservations'] if r['name'].endswith('zone-movable-cma-memory'))
+        self.assertNotEqual(current_cma['size'], baseline_cma['size'])
+        self.assertIn('/reserved-memory/reserve-memory-ssmr', {r['name'] for r in current['dynamic_reservations']})
+        self.assertNotIn('/reserved-memory/reserve-memory-ssmr', {r['name'] for r in baseline['dynamic_reservations']})
+        bad = copy.deepcopy(self.snapshot); bad['lk_handoff_qualified'] = True
+        with self.assertRaisesRegex(ValueError, 'cannot qualify LK'):
+            boot.validate_adb_snapshot(bad)
+
+
 class AdtTests(unittest.TestCase):
     def setUp(self):
         self.blob = boot.candidate_adt(EVIDENCE)
@@ -228,6 +281,7 @@ class PreparationTests(unittest.TestCase):
             self.assertEqual(len(package['confirmed']['recovery_only']['dynamic_reservation_requests']), 11)
             self.assertEqual(package['confirmed']['gic_binding_from_local_mt6853_dts']['third_register_label'], 'INTPOL')
             self.assertIn('LK CurrentEL', package['runtime_required'][0])
+            self.assertEqual(package['confirmed']['linux_recovery_snapshot']['status'], 'OBSERVED_ONLY')
             self.assertFalse(report['handoff_enabled'])
 
     def test_all_three_reports_remain_unqualified_and_payload_adt_is_not_enabled(self):
@@ -238,6 +292,11 @@ class PreparationTests(unittest.TestCase):
             self.assertFalse(result['handoff_enabled'])
             self.assertFalse(result['hardware_qualified'])
             self.assertFalse(result['readiness']['jump_authorized'])
+            self.assertEqual(result['adb_snapshot']['status'], 'OBSERVED_ONLY')
+            self.assertEqual(result['adb_snapshot']['system_ram_ranges'], 18)
+            self.assertEqual(len(result['adb_snapshot']['system_ram_intervals']), 18)
+            self.assertEqual(result['adb_snapshot']['fdt']['sha256'],
+                             '5d3ea5c763c0cd65196766d74dcfe43374ada0879be719316b7e02775d40ec1a')
             self.assertEqual(result['readiness']['status'], 'BLOCKED')
             ready = {item['id'] for item in result['readiness']['conditions'] if item['status'] == 'READY'}
             self.assertIn('adt_structure', ready)

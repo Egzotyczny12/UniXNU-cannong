@@ -14,9 +14,34 @@ to the MAPPLEPL staging payload. No user space or user data is produced.
 - `loader/mapple/boot/evidence.json`: small, reproducible inventory extracted
   from that FDT: one 4-GiB bank, 21 fixed reservations, 11 unresolved dynamic
   requests, eight CPU affinities, three GIC tuples, PSCI and timer evidence.
-  The seven unexplained iomem gaps come from `docs/memory-map.md` and are
-  conservatively excluded. The complete 19 System RAM intervals were not
-  retained as a local evidence file; the total alone is not an allocator.
+  The earlier `/proc/iomem` inventory in `docs/memory-map.md` is a distinct
+  snapshot; it must not be merged with this FDT or used as an allocator.
+- `loader/mapple/boot/adb-observation.json`: a second, read-only ADB snapshot
+  from Linux recovery. Its FDT has a different hash, a different CMA size,
+  `reserve-memory-ssmr` instead of the baseline `soter-shared-mem`, and a
+  different recovery initrd end. Its
+  `/proc/iomem` lists 18 non-overlapping System RAM intervals totalling
+  4,148,035,584 bytes. All eight Linux CPUs are online (six Cortex-A55 and
+  two Cortex-A76 by CPU part ID); Linux reports GICv3 IRQ 27 for `arch_timer`,
+  IRQ 265 for `mtk-clkevt`, and `arch_sys_counter` as its clocksource.
+  The FDT is 255822 bytes (SHA-256
+  `5d3ea5c763c0cd65196766d74dcfe43374ada0879be719316b7e02775d40ec1a`); its
+  CMA request is `0x35000000` and its recovery initrd end is `0x49f82407`,
+  unlike the earlier recorded FDT (`0x2d000000`, `0x495dcfe2`). The extra
+  `reserve-memory-ssmr` request is 4 KiB. Android release properties also
+  disagree (`ro.build.version.release=15`, while the build fingerprint names
+  Android 12); the bootloader property is `unknown`. Treat those as raw
+  snapshot details, not a confirmed bootloader/version identity.
+  The current `/memory/mblock_info` also records `lk_addr_mb=0x4c400000` with
+  size `0x600000`, `lk_heap_mblock=0xb9800000` with size `0x6400000`,
+  `dtb_kernel_addr_mb=0x4bc80000` with size `0x80000`,
+  `kernel_addr_mb=0x40080000` with size `0x7c00000`, and
+  `ramdisk_addr_mb=0x47c80000` with size `0x4000000`. These describe that
+  recovery boot's memory table, not a future DarwinBoot/LK handoff.
+  These are observations of the currently running Linux recovery environment,
+  not values at a future LK entry. The 13-MHz timer field is only from FDT; the
+  counter frequency was not measured. `--observed-fdt` checks the ignored local
+  FDT against this record without qualifying the handoff.
 - Build `46735861196` / `456c59c`: the preserved native SHA-256 record, Mach-O,
   shim ELF, arm64 Image header and integration report. The CLI validates all
   hashes and reserializes the kernel segments, without executing the result.
@@ -152,3 +177,11 @@ measurements, and embeds ADT, memory and LK validator results. The package is
 always marked unqualified and `jump_authorized=false`. Recovery initrd and
 mblock addresses are evidence about recovery only, not assignments for the
 future handoff.
+
+The report includes the ADB observation with status `OBSERVED_ONLY`. It does
+not populate `memory.toml`, satisfy LK snapshot review, mark an Apple ADT node
+ready, or reduce LK placement blockers. `adb devices` identified one attached
+`cannon`/Redmi Note 9T target; the shell was root in recovery, while the
+bootloader property read as `unknown`. ADB did not expose LK entry registers,
+MPIDR at shim entry, ownership/lifetime of memory across LK, or a measured
+architectural counter frequency.
