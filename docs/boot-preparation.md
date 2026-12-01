@@ -145,3 +145,10 @@ without rebuilding XNU or touching a phone. `hardware_qualified=false` is a
 required result; a green validation workflow means valid preparation only.
 The source guard checks staged Git blobs and rejects generated/binary inputs
 and files above 1 MiB, while allowing the explicit pinned source gitlink.
+
+The preparation command also writes `cannong.adt-data.json`. It groups
+recovery-FDT and local-DTS observations separately from required LK/runtime
+measurements, and embeds ADT, memory and LK validator results. The package is
+always marked unqualified and `jump_authorized=false`. Recovery initrd and
+mblock addresses are evidence about recovery only, not assignments for the
+future handoff.

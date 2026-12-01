@@ -195,6 +195,22 @@ class LkTests(unittest.TestCase):
 
 
 class PreparationTests(unittest.TestCase):
+    def test_adt_package_separates_recovery_facts_from_runtime_requirements(self):
+        cfg = tomllib.loads((ROOT / 'loader/mapple/loader.toml').read_text())
+        temp_root = ROOT / 'out/test-tmp'; temp_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=temp_root) as tmp:
+            report = boot.prepare(ROOT, cfg, Path(tmp))
+            package = json.loads((Path(tmp) / 'cannong.adt-data.json').read_text())
+            self.assertFalse(package['qualified'])
+            self.assertFalse(package['jump_authorized'])
+            self.assertEqual(package['confirmed']['recovery_only']['initrd']['start'], 0x47c80000)
+            self.assertEqual(package['confirmed']['recovery_only']['initrd']['end_exclusive'], 0x495dcfe2)
+            self.assertEqual(len(package['confirmed']['recovery_only']['fixed_reservations']), 21)
+            self.assertEqual(len(package['confirmed']['recovery_only']['dynamic_reservation_requests']), 11)
+            self.assertEqual(package['confirmed']['gic_binding_from_local_mt6853_dts']['third_register_label'], 'INTPOL')
+            self.assertIn('LK CurrentEL', package['runtime_required'][0])
+            self.assertFalse(report['handoff_enabled'])
+
     def test_all_three_reports_remain_unqualified_and_payload_adt_is_not_enabled(self):
         cfg = tomllib.loads((ROOT / 'loader/mapple/loader.toml').read_text())
         temp_root = ROOT / 'out/test-tmp'; temp_root.mkdir(parents=True, exist_ok=True)

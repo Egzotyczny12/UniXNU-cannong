@@ -239,6 +239,49 @@ def candidate_adt(evidence):
                      adt_node('defaults'), adt_node('options')])
 
 
+def adt_data_package(evidence, adt_report, memory_report, lk_report):
+    """Machine-readable ADT inputs split by evidence source and runtime gaps."""
+    hw = evidence['hardware']
+    confirmed = {
+        'cpu_topology_from_recovery_fdt': {'cluster_map': hw['cpu_map'], 'cpus': hw['cpus']},
+        'psci_from_recovery_fdt': {'method': hw['psci_method']},
+        'gic_from_recovery_fdt': {
+            'registers': hw['gic_reg'],
+            'redistributor_regions': hw['gic_redistributor_regions'],
+            'redistributor_stride_present': hw['gic_stride_declared'],
+        },
+        'gic_binding_from_local_mt6853_dts': {
+            'compatible': 'arm,gic-v3',
+            'third_register_label': 'INTPOL',
+        },
+        'timer_fdt_observation': {
+            'frequency_hz': hw['timer_frequency_fdt'],
+            'interrupt_cells': hw['timer_interrupts'],
+            'usable_as_xnu_timebase': False,
+        },
+        'recovery_only': {
+            'initrd': hw['recovery_initrd'],
+            'fixed_reservations': hw['fixed_reservations'],
+            'dynamic_reservation_requests': hw['dynamic_reservations'],
+            'mblock_info': hw['recovery_mblocks'],
+        },
+        'dram_bank': hw['memory'],
+    }
+    runtime = [
+        'LK CurrentEL, SCTLR_EL1, MPIDR_EL1 and shim entry physical address',
+        'live FDT physical address, size and initrd properties at LK handoff',
+        'System RAM interval snapshot and active dynamic reservation placements',
+        'LK/shim/payload/XNU ownership and lifetimes',
+        'running CPU identity, XNU timebase semantics and measured counter frequency',
+        'GIC redistributor frame layout and early XNU interrupt path',
+        'runtime entropy, volatile NVRAM proxy, watchdog state and recovery procedure',
+    ]
+    return dict(schema_version=1, status='offline-candidate', qualified=False,
+                confirmed=confirmed, runtime_required=runtime,
+                validation=dict(adt=adt_report, memory=memory_report, lk=lk_report),
+                jump_authorized=False)
+
+
 def review_blocks(table, prefix):
     if table.get('schema_version') != 1 or set(table.get('reviews', {})) != REVIEWS[prefix]:
         raise ValueError(prefix + ': missing/unknown qualification reviews or schema')
@@ -442,6 +485,7 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
     lk = validate_lk(lk_cfg, memory_cfg, image=shim_image,
                      payload_size=kernel_info.get('payload_bytes') if kernel_info else None)
     blockers = sorted(set(adt['blockers'] + memory['blockers'] + lk['blockers']))
+    package = adt_data_package(evidence, adt, memory, lk)
     report = dict(schema_version=1, mode='offline-preparation-only', hardware_qualified=False,
                   handoff_enabled=False, boot_verified=False, active_fdt_checked=active_fdt is not None,
                   inputs=dict(native_sha256=kernel_info.get('native_sha256') if kernel_info else None,
@@ -449,12 +493,13 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
                               shim_sha256=digest(shim_image) if shim_image is not None else None,
                               active_fdt_sha256=evidence['active_fdt_sha256']),
                   evidence_sha256=digest(bounded(root, paths['evidence']).read_bytes()),
-                  apple_adt=adt, memory=memory, lk=lk, blockers=blockers,
+                  apple_adt=adt, memory=memory, lk=lk, adt_data_package=package, blockers=blockers,
                   boot_args_abi=dict(revision=2, version=2, bytes=BOOT_ARGS.size,
                                      virtBase_offset=8, physBase_offset=16, deviceTreeP_offset=96,
                                      deviceTreeP_kind='virtual', entry_x0_kind='physical-boot-args',
                                      CommandLine_offset=108, bootFlags_offset=720))
     out.mkdir(parents=True, exist_ok=True)
     (out / 'cannong.candidate.adt').write_bytes(candidate)
+    (out / 'cannong.adt-data.json').write_text(json.dumps(package, indent=2) + '\n')
     (out / 'preparation-report.json').write_text(json.dumps(report, indent=2) + '\n')
     return report
