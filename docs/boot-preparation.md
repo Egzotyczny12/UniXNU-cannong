@@ -42,6 +42,14 @@ to the MAPPLEPL staging payload. No user space or user data is produced.
   not values at a future LK entry. The 13-MHz timer field is only from FDT; the
   counter frequency was not measured. `--observed-fdt` checks the ignored local
   FDT against this record without qualifying the handoff.
+- `loader/mapple/boot/fastboot-observation.json`: Fastboot identifies the
+  product as `cannong`, LK version and partition metadata (`lk`/`lk2` 8 MiB,
+  `boot` 64 MiB, `dtbo` 32 MiB, `recovery` 128 MiB). `slot-count=0`,
+  `current-slot` and `dtb` size variables are unavailable, and no `_a`/`_b`
+  names were found. Although the host tool lists `fetch`, the device rejects it
+  (`Unable to get max-fetch-size`), so no partition image was read. The direct
+  LK version query and `getvar all` also returned different-length strings;
+  both are preserved separately and not silently reconciled.
 - Build `46735861196` / `456c59c`: the preserved native SHA-256 record, Mach-O,
   shim ELF, arm64 Image header and integration report. The CLI validates all
   hashes and reserializes the kernel segments, without executing the result.
@@ -185,3 +193,15 @@ ready, or reduce LK placement blockers. `adb devices` identified one attached
 bootloader property read as `unknown`. ADB did not expose LK entry registers,
 MPIDR at shim entry, ownership/lifetime of memory across LK, or a measured
 architectural counter frequency.
+It also reports Fastboot partition metadata separately from ADT facts. No
+images or device identifier/unlock token are stored in the repository.
+
+## Stock images needed after Fastboot fetch denial
+
+Provide partition images extracted from the exact stock `cannong` firmware
+build matching the phone: `lk.img`, `lk2.img`, `boot.img`, and `dtbo.img`.
+If the package contains a separate `dtb.img`, include it; this bootloader did
+not expose a `dtb` partition variable. `recovery.img` is optional for comparing
+the recovery FDT. Include the firmware build/region label from the package.
+Keep these files in ignored `out/` for analysis; do not include userdata or
+commit binaries.

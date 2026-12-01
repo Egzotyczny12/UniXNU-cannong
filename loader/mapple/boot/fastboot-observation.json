@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "scope": "fastboot-readonly-metadata",
+  "device": {
+    "product": "cannong",
+    "kernel": "lk",
+    "is_userspace": false,
+    "hardware_revision": "ca00",
+    "unlocked": true,
+    "secure": false,
+    "bootloader_version_direct": "cannong-2b192dee0-20230509092603-20231020174432",
+    "bootloader_version_getvar_all": "cannong-2b192dee0-20230509092603-202310",
+    "baseband_version": "MOLY.NR15.R3.TC8.PR5.SP.V4.P77"
+  },
+  "slots": {
+    "slot_count": 0,
+    "current_slot_variable_supported": false,
+    "ab_suffixed_partitions_found": false
+  },
+  "partitions": {
+    "lk": {
+      "size": 8388608,
+      "type": "raw data"
+    },
+    "lk2": {
+      "size": 8388608,
+      "type": "raw data"
+    },
+    "boot": {
+      "size": 67108864,
+      "type": "raw data"
+    },
+    "dtbo": {
+      "size": 33554432,
+      "type": "raw data"
+    },
+    "recovery": {
+      "size": 134217728,
+      "type": "raw data"
+    },
+    "preloader": {
+      "size": 4194304,
+      "type": "raw data"
+    }
+  },
+  "partition_queries": {
+    "dtb_partition_size_variable_supported": false,
+    "lk_a_lk_b_lk2_a_lk2_b_boot_a_boot_b_dtbo_a_dtbo_b_found": false,
+    "unsupported_variables": [
+      "current-slot",
+      "partition-size:dtb",
+      "partition-size:lk_a",
+      "partition-size:lk_b",
+      "partition-size:lk2_a",
+      "partition-size:lk2_b",
+      "partition-size:boot_a",
+      "partition-size:boot_b",
+      "partition-size:dtbo_a",
+      "partition-size:dtbo_b"
+    ]
+  },
+  "fetch": {
+    "attempted_partition": "lk",
+    "supported": false,
+    "error": "Unable to get max-fetch-size. Device does not support fetch command."
+  },
+  "images_read": [],
+  "serial": "redacted",
+  "unlock_token": "redacted"
+}

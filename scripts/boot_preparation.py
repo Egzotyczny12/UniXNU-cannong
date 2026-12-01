@@ -249,6 +249,54 @@ def validate_adb_snapshot(snapshot, observed_fdt=None):
                           'GIC Linux IRQ routing does not qualify Apple ADT or XNU early interrupt support'])
 
 
+def validate_fastboot_observation(observation):
+    """Validate read-only LK Fastboot metadata; no image dump or handoff evidence."""
+    if not isinstance(observation, dict) or observation.get('schema_version') != 1 or \
+            observation.get('scope') != 'fastboot-readonly-metadata':
+        raise ValueError('Fastboot observation schema/scope is not recognized')
+    device = observation.get('device')
+    slots = observation.get('slots')
+    fetch = observation.get('fetch')
+    partitions = observation.get('partitions')
+    if not all(isinstance(item, dict) for item in (device, slots, fetch, partitions)):
+        raise ValueError('Fastboot observation records must be objects')
+    if device.get('product') != 'cannong' or device.get('kernel') != 'lk' or device.get('is_userspace') is not False:
+        raise ValueError('Fastboot observation does not identify cannong LK')
+    if type(device.get('unlocked')) is not bool or type(device.get('secure')) is not bool:
+        raise ValueError('Fastboot lock/security state is invalid')
+    if not all(isinstance(device.get(key), str) and device[key] for key in
+               ('hardware_revision', 'bootloader_version_direct', 'bootloader_version_getvar_all')):
+        raise ValueError('Fastboot hardware/bootloader version metadata is incomplete')
+    expected_sizes = {'lk': 0x800000, 'lk2': 0x800000, 'boot': 0x4000000,
+                      'dtbo': 0x2000000, 'recovery': 0x8000000, 'preloader': 0x400000}
+    for name, size in expected_sizes.items():
+        item = partitions.get(name)
+        if not isinstance(item, dict) or item.get('size') != size or item.get('type') != 'raw data':
+            raise ValueError('Fastboot partition metadata mismatch: ' + name)
+    if type(slots.get('slot_count')) is not int or slots.get('slot_count') != 0 or \
+            slots.get('current_slot_variable_supported') is not False or \
+            slots.get('ab_suffixed_partitions_found') is not False:
+        raise ValueError('Fastboot slot metadata differs from this device snapshot')
+    queries = observation.get('partition_queries')
+    if not isinstance(queries, dict) or queries.get('dtb_partition_size_variable_supported') is not False or \
+            not isinstance(queries.get('unsupported_variables'), list) or not queries['unsupported_variables']:
+        raise ValueError('Fastboot unsupported partition variables are not recorded')
+    if fetch.get('attempted_partition') != 'lk' or fetch.get('supported') is not False or \
+            not isinstance(fetch.get('error'), str) or not fetch['error'] or observation.get('images_read') != []:
+        raise ValueError('Fastboot fetch result is invalid or claims an image was read')
+    if observation.get('serial') != 'redacted' or observation.get('unlock_token') != 'redacted':
+        raise ValueError('Fastboot observation must not store device identifiers or unlock tokens')
+    return dict(status='OBSERVED_ONLY', product=device['product'], bootloader=device['kernel'],
+                bootloader_version_direct=device['bootloader_version_direct'],
+                bootloader_version_getvar_all=device['bootloader_version_getvar_all'],
+                version_sources_match=device['bootloader_version_direct'] == device['bootloader_version_getvar_all'],
+                unlocked=device['unlocked'], secure=device['secure'], hardware_revision=device['hardware_revision'],
+                slots=slots, partitions=partitions, fetch_supported=False,
+                fetch_error=fetch['error'], images_read=[],
+                blockers=['Fastboot fetch is unsupported; no LK/boot/DTBO image was read',
+                          'Fastboot variables do not expose LK entry registers or memory ownership'])
+
+
 def extract_fdt(blob):
     nodes, reserved_map = fdt_nodes(blob)
     root = nodes['/']
@@ -365,7 +413,7 @@ def candidate_adt(evidence):
                      adt_node('defaults'), adt_node('options')])
 
 
-def adt_data_package(evidence, adt_report, memory_report, lk_report, linux_snapshot_report):
+def adt_data_package(evidence, adt_report, memory_report, lk_report, linux_snapshot_report, fastboot_report):
     """Machine-readable ADT inputs split by evidence source and runtime gaps."""
     hw = evidence['hardware']
     confirmed = {
@@ -405,6 +453,7 @@ def adt_data_package(evidence, adt_report, memory_report, lk_report, linux_snaps
     ]
     return dict(schema_version=1, status='offline-candidate', qualified=False,
                 confirmed=confirmed, runtime_required=runtime,
+                fastboot_readonly_observation=fastboot_report,
                 validation=dict(adt=adt_report, memory=memory_report, lk=lk_report),
                 jump_authorized=False)
 
@@ -617,6 +666,8 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
     adb_snapshot = json.loads(bounded(root, paths['adb_observation']).read_text())
     linux_snapshot = validate_adb_snapshot(adb_snapshot,
                                            observed_fdt.read_bytes() if observed_fdt is not None else None)
+    fastboot_observation = json.loads(bounded(root, paths['fastboot_observation']).read_text())
+    fastboot_report = validate_fastboot_observation(fastboot_observation)
     adt_cfg, memory_cfg, lk_cfg = [tomllib.loads(bounded(root, paths[k]).read_text()) for k in ('adt', 'memory', 'lk')]
     if loader_config['handoff_enabled'] or any(loader_config[k] for k in ('physical_base', 'memory_size', 'adt_size')):
         raise ValueError('this stage cannot enable a runtime handoff')
@@ -636,13 +687,14 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
     lk = validate_lk(lk_cfg, memory_cfg, image=shim_image,
                      payload_size=kernel_info.get('payload_bytes') if kernel_info else None)
     blockers = sorted(set(adt['blockers'] + memory['blockers'] + lk['blockers']))
-    package = adt_data_package(evidence, adt, memory, lk, linux_snapshot)
+    package = adt_data_package(evidence, adt, memory, lk, linux_snapshot, fastboot_report)
     readiness = readiness_matrix(blockers, ('adt_structure', 'memory_layout_structure',
                                              'lk_contract_structure',
                                              *(['mapple_container_structure'] if kernel_info and kernel_info.get('mapple_container', {}).get('valid') else [])))
     report = dict(schema_version=1, mode='offline-preparation-only', hardware_qualified=False,
                   handoff_enabled=False, boot_verified=False, active_fdt_checked=active_fdt is not None,
                   adb_snapshot=linux_snapshot, adb_snapshot_fdt_checked=observed_fdt is not None,
+                  fastboot_observation=fastboot_report,
                   inputs=dict(native_sha256=kernel_info.get('native_sha256') if kernel_info else None,
                               kernel_entry_va=kernel_info.get('entry_va') if kernel_info else None,
                               shim_sha256=digest(shim_image) if shim_image is not None else None,

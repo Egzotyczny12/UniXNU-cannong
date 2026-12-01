@@ -124,6 +124,30 @@ class AdbObservationTests(unittest.TestCase):
             boot.validate_adb_snapshot(bad)
 
 
+class FastbootObservationTests(unittest.TestCase):
+    def setUp(self):
+        self.observation = json.loads((ROOT / 'loader/mapple/boot/fastboot-observation.json').read_text())
+
+    def test_partition_metadata_and_fetch_denial_are_reported_without_handoff_authority(self):
+        report = boot.validate_fastboot_observation(self.observation)
+        self.assertEqual(report['status'], 'OBSERVED_ONLY')
+        self.assertEqual(report['partitions']['lk']['size'], 0x800000)
+        self.assertEqual(report['partitions']['dtbo']['size'], 0x2000000)
+        self.assertFalse(report['fetch_supported'])
+        self.assertEqual(report['images_read'], [])
+        self.assertFalse(report['version_sources_match'])
+        self.assertTrue(report['unlocked'])
+        self.assertFalse(report['secure'])
+
+    def test_fastboot_snapshot_rejects_claimed_read_images_or_private_tokens(self):
+        bad = copy.deepcopy(self.observation); bad['images_read'] = ['lk.img']
+        with self.assertRaises(ValueError): boot.validate_fastboot_observation(bad)
+        bad = copy.deepcopy(self.observation); bad['unlock_token'] = 'copied-token'
+        with self.assertRaises(ValueError): boot.validate_fastboot_observation(bad)
+        bad = copy.deepcopy(self.observation); bad['fetch']['supported'] = True
+        with self.assertRaises(ValueError): boot.validate_fastboot_observation(bad)
+
+
 class AdtTests(unittest.TestCase):
     def setUp(self):
         self.blob = boot.candidate_adt(EVIDENCE)
@@ -282,6 +306,7 @@ class PreparationTests(unittest.TestCase):
             self.assertEqual(package['confirmed']['gic_binding_from_local_mt6853_dts']['third_register_label'], 'INTPOL')
             self.assertIn('LK CurrentEL', package['runtime_required'][0])
             self.assertEqual(package['confirmed']['linux_recovery_snapshot']['status'], 'OBSERVED_ONLY')
+            self.assertEqual(package['fastboot_readonly_observation']['status'], 'OBSERVED_ONLY')
             self.assertFalse(report['handoff_enabled'])
 
     def test_all_three_reports_remain_unqualified_and_payload_adt_is_not_enabled(self):
