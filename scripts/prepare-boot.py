@@ -8,6 +8,7 @@ import sys
 import tomllib
 
 from boot_preparation import bounded, digest, prepare, validate_lk
+from mapple_container import validate as validate_mapple_container
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,13 +36,15 @@ def artifact_inputs(directory, evidence):
     payload, info = mapple.stage(data, '-v keepsyms=1')
     if digest(payload) != report['kernel']['payload_sha256'] or info['segments'] != report['kernel']['segments']:
         raise ValueError('artifact segment/payload mismatch')
+    container_check = validate_mapple_container(payload, data, report)
     image = bounded(directory, 'device/out/mapple/cannong-shim.diagnostic-only').read_bytes()
     elf = bounded(directory, 'device/out/mapple/cannong-shim.elf')
     if digest(image) != reference['shim_sha256'] or digest(image) != report['shim']['image_sha256'] or \
             digest(elf.read_bytes()) != report['shim']['elf_sha256'] or report['shim']['handoff_enabled'] is not False:
         raise ValueError('artifact shim provenance/gate mismatch')
     if 'cannong_handoff_ready' not in mapple.elf_audit(elf): raise ValueError('artifact handoff gate missing')
-    return report['kernel'], report['shim'], image
+    kernel_info = dict(report['kernel'], mapple_container=container_check)
+    return kernel_info, report['shim'], image
 
 
 def main():
