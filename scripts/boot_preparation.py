@@ -346,11 +346,15 @@ def validate_memory(plan, evidence, *, kernel_span=None, adt_size=None, shim_siz
     # Missing positive System RAM evidence is not replaced by the enclosing bank.
     allowed = plan.get('system_ram', [])
     if not allowed: blockers.append('memory.confirmed_system_ram_ranges')
+    ram_intervals = []
     for r in allowed:
         value = interval(r, 'System RAM')
         if not bank[0] <= value[0] < value[1] <= bank[1]: raise ValueError('System RAM exceeds DRAM bank')
+        if any(overlaps(value, previous) for previous in ram_intervals):
+            raise ValueError('System RAM intervals overlap')
         if r.get('verified') is not True or not r.get('evidence', '').strip():
             blockers.append('memory.unverified_system_ram')
+        ram_intervals.append(value)
     for role, value in assigned.items():
         if allowed and not any(interval(r, 'System RAM')[0] <= value[0] < value[1] <= interval(r, 'System RAM')[1] for r in allowed):
             raise ValueError('assigned region lacks positive System RAM coverage: ' + role)
@@ -371,6 +375,7 @@ def validate_memory(plan, evidence, *, kernel_span=None, adt_size=None, shim_siz
         if r['alloc_ranges'] and not any(a['base'] <= value[0] < value[1] <= a['base'] + a['size'] for a in r['alloc_ranges']):
             raise ValueError('dynamic reservation outside alloc-ranges')
         if any(overlaps(value, v) for v in assigned.values()): raise ValueError('memory overlaps dynamic reservation')
+        if any(overlaps(value, v) for v in forbidden): raise ValueError('dynamic reservation intersects fixed/unknown memory')
         if any(overlaps(value, v) for v in resolved_dynamic): raise ValueError('dynamic reservations overlap each other')
         resolved_dynamic.append(value)
     return dict(structure_valid=True, qualified=False, blockers=sorted(set(blockers)), relative_layout=layout,

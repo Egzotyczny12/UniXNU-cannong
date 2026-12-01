@@ -132,6 +132,14 @@ class MemoryTests(unittest.TestCase):
         plan['system_ram'] = [dict(base=0x41000000, size=0x1000000, verified=True, evidence='synthetic')]
         with self.assertRaises(ValueError): memory_check(plan)
 
+    def test_system_ram_ranges_must_be_disjoint(self):
+        plan = synthetic_plan()
+        plan['system_ram'] = [
+            dict(base=0x41000000, size=0x1000000, verified=True, evidence='synthetic'),
+            dict(base=0x41800000, size=0x1000000, verified=True, evidence='synthetic')]
+        with self.assertRaisesRegex(ValueError, 'overlap'):
+            memory_check(plan)
+
     def test_dynamic_reservation_intersection_is_rejected(self):
         plan = synthetic_plan()
         r = next(r for r in EVIDENCE['hardware']['dynamic_reservations'] if 'consys-' in r['name'])
