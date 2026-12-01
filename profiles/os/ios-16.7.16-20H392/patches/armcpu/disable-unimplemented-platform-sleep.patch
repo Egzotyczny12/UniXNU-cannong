@@ -1,0 +1,35 @@
+diff --git a/ArmCpu.cpp b/ArmCpu.cpp
+--- a/ArmCpu.cpp
++++ b/ArmCpu.cpp
+@@ -62,7 +62,7 @@
+ volatile int32_t armcpu_sleep_last_cpu_off_rc = 0;
+ }
+ // The board XNU patch's hook in ml_arm_sleep (osfmk/arm64/cpu.c): called on each core on its way to sleep, the boot core last.
+-extern "C" void (*arm64_platform_sleep_hook) (boolean_t boot_cpu) __attribute__((weak_import));
++// XNU 8796 has no platform sleep hook; this profile keeps system sleep disabled.
+ extern "C" void ml_arm_sleep (void) __attribute__ ((noreturn));
+ extern "C" boolean_t ml_is_quiescing (void);
+ 
+@@ -109,7 +109,7 @@
+ static const struct armcpu_sleep_board *volatile gSleepBoard = nullptr;
+ static const uint32_t kVirtualTimerPpi = 27;
+ static bool psciConduit (bool *hvc);
+-static void armcpuPlatformSleep (boolean_t bootCpu);
++static void __attribute__((unused)) armcpuPlatformSleep (boolean_t bootCpu);
+ 
+ class ArmCpu : public IOCPU {
+   OSDeclareDefaultStructors (ArmCpu)
+@@ -597,9 +597,10 @@
+     unsigned wakeAfter = 0;
+     PE_parse_boot_argn ("platform-sleep-wake-after", &wakeAfter, sizeof (wakeAfter));
+     gSleepWakeAfterS = wakeAfter;
+-    if (sleep == 1 && &arm64_platform_sleep_hook && !skipGic && psciConduit (&gSleepHvc)) {
+-      gSleepEnabled = true;
+-      arm64_platform_sleep_hook = &armcpuPlatformSleep;
++    // No XNU sleep/wake handoff has been implemented or qualified on cannong.
++    // Leave gSleepEnabled false so armcpu_sleep_register returns KERN_NOT_SUPPORTED.
++    if (sleep == 1) {
++      IOLog ("ArmCpu: platform sleep unavailable in the XNU 8796 cannong profile\n");
+     }
+   }
+   cpuName = OSSymbol::withCStringNoCopy ("ARM architectural boot CPU");

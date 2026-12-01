@@ -28,6 +28,14 @@ prelink ABI, Apple ADT identity and kext closure remain unqualified. The
 `socs/mt6853` DTSI records observed hardware inputs; it does not implement an
 MT6853 XNU platform driver.
 
+The profile uses libpthread `486.100.11` with its real startup registration.
+Its patch module replaces the newer core libpthread address patch. ArmCpu's
+optional platform-sleep hookup is disabled by a reviewed source patch after
+fetch: XNU 8796 does not provide `arm64_platform_sleep_hook`, and MT6853
+sleep/wake is unimplemented. Registration returns `KERN_NOT_SUPPORTED`;
+CPU, GIC and timer bring-up remain selected. The patch was checked against
+ArmCpu `5f3702697ed80fd2e98594de1af7e32b4b77b08b` and fails closed on source drift.
+
 The macOS workflow builds **only the XNU kernel** after these inputs exist. It
 does not build firmware or a boot image. UEFI, the firmware/device-tree
 handoff, and a verified recovery-safe boot method remain open work.

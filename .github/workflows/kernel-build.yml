@@ -95,6 +95,13 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./unixnu fetch
 
+      - name: Apply XNU 8796 ArmCpu compatibility
+        working-directory: UniXNU
+        run: |
+          PATCH="$DEVICE_DIR/profiles/os/ios-16.7.16-20H392/patches/armcpu/disable-unimplemented-platform-sleep.patch"
+          git -C drivers/ArmCpu apply --check "$PATCH"
+          git -C drivers/ArmCpu apply "$PATCH"
+
       - name: Build XNU kernel only
         working-directory: UniXNU
         env:
