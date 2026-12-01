@@ -91,9 +91,10 @@ jobs:
           TMPDIR: ${{ github.workspace }}/device/out/tmp
         run: |
           mkdir -p out/tmp out/mapple
-          python3 -m unittest discover -s tests -p 'test_mapple_loader.py' -v
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
           clang -O2 -Wall -Wextra external/mapple_loader/shim/identity_test.c external/mapple_loader/shim/identity.c -o out/mapple/identity-test
           out/mapple/identity-test
+          python3 scripts/check-source-inputs.py
           python3 scripts/mapple-loader.py
 
       - name: Compile the cannong hardware DTS
@@ -168,6 +169,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
           TMPDIR: ${{ github.workspace }}/device/out/tmp
         run: >-
+          python3 scripts/check-source-inputs.py
           python3 scripts/mapple-loader.py
           --unixnu-root "$GITHUB_WORKSPACE/UniXNU"
 
@@ -182,6 +184,7 @@ jobs:
             UniXNU/out/cannong/ios-16.7.16-20H392/cannong/kernel/kernel.macho
             UniXNU/out/cannong/ios-16.7.16-20H392/cannong/kernel/kernel.json
             device/out/mapple/integration-report.json
+            device/out/mapple/boot-preparation/preparation-report.json
             device/out/mapple/cannong-shim.elf
             device/out/mapple/cannong-shim.diagnostic-only
 

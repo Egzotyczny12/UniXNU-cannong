@@ -1,0 +1,74 @@
+name: Cannong offline boot preparation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: "1"
+      GH_TOKEN: ${{ github.token }}
+      LLD: /opt/homebrew/opt/lld/bin/ld.lld
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.13"
+      - name: Check sources and offline validation tests
+        run: |
+          python3 scripts/check-source-inputs.py
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Read the preserved reference artifact
+        run: |
+          mkdir -p out/input out/tmp
+          gh api "repos/${{ github.repository }}/actions/artifacts/15537666430/zip" > out/input/reference.zip
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          dest = Path('out/input').resolve()
+          with zipfile.ZipFile(dest / 'reference.zip') as archive:
+              for item in archive.infolist():
+                  target = (dest / item.filename).resolve()
+                  if not target.is_relative_to(dest):
+                      raise ValueError('unsafe artifact member')
+                  archive.extract(item, dest)
+          PY
+      - name: Validate artifact, candidate ADT, memory and LK requirements
+        run: |
+          python3 scripts/prepare-boot.py --artifact-dir out/input
+          if python3 scripts/prepare-boot.py --artifact-dir out/input --require-qualified; then
+            echo "::error::Unqualified hardware was accepted"
+            exit 1
+          else
+            status=$?
+            test "$status" -eq 2
+          fi
+      - name: Build current shim and check native-kernel binding
+        env:
+          TMPDIR: ${{ github.workspace }}/out/tmp
+        run: |
+          brew install lld
+          python3 scripts/mapple-loader.py --kernel out/input/UniXNU/out/cannong/ios-16.7.16-20H392/cannong/kernel/kernel.macho
+      - name: Preserve preparation reports only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cannong-boot-preparation-${{ github.sha }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            out/boot-preparation/preparation-report.json
+            out/mapple/integration-report.json
+            out/mapple/boot-preparation/preparation-report.json
+      - name: Report the qualification boundary
+        if: always()
+        run: echo "Offline checks only. Hardware remains unqualified; XNU jump disabled. No phone, boot image or userdata." >> "$GITHUB_STEP_SUMMARY"

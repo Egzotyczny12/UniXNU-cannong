@@ -12,9 +12,12 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from boot_preparation import prepare
 CONFIG = ROOT / 'loader/mapple/loader.toml'
 SOURCES = ('start.S', 'loader.c', 'fdt.c', 'identity.c', 'console.h', 'fdt.h',
            'loader.h', 'identity.h', 'shim.ld')
@@ -233,6 +236,9 @@ def main():
                                 payload_bytes=len(payload), payload_magic='MAPPLEPL',
                                 payload_version=1, runnable=False,
                                 physical_base=None, memory_size=None, apple_adt=None)
+    report['boot_preparation'] = prepare(ROOT, config, out / 'boot-preparation',
+                                         kernel_info=report.get('kernel'), shim_info=report['shim'],
+                                         shim_image=(out / 'cannong-shim.diagnostic-only').read_bytes())
     (out / 'integration-report.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2))
 

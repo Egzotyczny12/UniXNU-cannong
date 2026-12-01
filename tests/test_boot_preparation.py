@@ -1,0 +1,204 @@
+import copy
+import importlib.util
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import tomllib
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import boot_preparation as boot
+
+EVIDENCE = json.loads((ROOT / 'loader/mapple/boot/evidence.json').read_text())
+
+def config(name):
+    return tomllib.loads((ROOT / 'loader/mapple/boot' / name).read_text())
+
+
+def synthetic_plan():
+    # Synthetic validation fixture only. These are NOT assignments for the phone.
+    plan = config('memory.toml')
+    placements = dict(xnu_memory=(0x41000000, 0x2000000), kernel=(0x41000000, 0xee8000),
+                      adt=(0x41ee8000, 0x1000), boot_args=(0x41ee9000, 0x1000),
+                      shim=(0x45000000, 0x14000), payload=(0x46000000, boot.align(14764592)),
+                      fdt=(0x48000000, 0x40000), lk_resident=(0x49000000, 0x100000))
+    for key, (base, size) in placements.items():
+        plan['regions'][key].update(base=base, size=size, verified=True, evidence='synthetic unit fixture')
+    plan['system_ram'] = [dict(base=0x40000000, size=0x100000000, verified=True, evidence='synthetic unit fixture')]
+    return plan
+
+
+def memory_check(plan, evidence=EVIDENCE):
+    return boot.validate_memory(plan, evidence, kernel_span=0xee8000, adt_size=2428,
+                                shim_size=0x14000, payload_size=14764592)
+
+
+class AdtTests(unittest.TestCase):
+    def setUp(self):
+        self.blob = boot.candidate_adt(EVIDENCE)
+
+    def test_real_apple_format_and_selected_driver_bindings(self):
+        nodes = boot.read_adt(self.blob)
+        self.assertEqual(nodes['/']['name'], b'device-tree\0')
+        self.assertEqual(struct.unpack('<I', nodes['/cpus/cpu7']['reg'])[0], 0x700)
+        self.assertEqual(struct.unpack('<3Q', nodes['/arm-io']['ranges']), (0, 0xc000000, 0x240000))
+        result = boot.validate_adt(self.blob, config('adt.toml'), EVIDENCE)
+        self.assertTrue(result['structure_valid'])
+        self.assertFalse(result['qualified'])
+        self.assertIn('adt.qualified_timebase_frequency', result['blockers'])
+        self.assertNotIn('timebase-frequency', nodes['/cpus/cpu0'])
+        self.assertNotIn('state', nodes['/cpus/cpu0'])
+        self.assertNotIn('chip-id', nodes['/chosen'])
+        self.assertNotIn('random-seed', nodes['/chosen'])
+
+    def test_rejects_truncation_trailing_data_and_fdt(self):
+        for blob in (self.blob[:-1], self.blob + bytes(4), bytes.fromhex('d00dfeed') + bytes(40)):
+            with self.assertRaises(ValueError): boot.read_adt(blob)
+
+    def test_rejects_duplicate_children_and_long_property(self):
+        duplicate = boot.adt_node('device-tree', children=[boot.adt_node('cpus'), boot.adt_node('cpus')])
+        with self.assertRaises(ValueError): boot.read_adt(duplicate)
+        with self.assertRaises(ValueError): boot.adt_node('node', {'x' * 32: b''})
+
+    def test_rejects_changed_gic_translation(self):
+        old = struct.pack('<3Q', 0, 0xc000000, 0x240000)
+        self.assertEqual(self.blob.count(old), 1)
+        blob = self.blob.replace(old, struct.pack('<3Q', 0, 0x10000000, 0x240000))
+        with self.assertRaises(ValueError): boot.validate_adt(blob, config('adt.toml'), EVIDENCE)
+
+    def test_cannot_remove_required_review_to_hide_missing_hardware(self):
+        cfg = config('adt.toml'); del cfg['reviews']['timebase']
+        with self.assertRaises(ValueError): boot.validate_adt(self.blob, cfg, EVIDENCE)
+
+
+class MemoryTests(unittest.TestCase):
+    def test_pending_addresses_are_not_allocated_from_total_dram(self):
+        result = memory_check(config('memory.toml'))
+        self.assertEqual(result['assigned_regions'], {})
+        self.assertFalse(result['qualified'])
+        self.assertIn('memory.confirmed_system_ram_ranges', result['blockers'])
+        self.assertEqual(result['relative_layout']['top_of_kernel_data_offset'], 0xeea000)
+
+    def test_synthetic_nonoverlap_and_relative_loader_layout(self):
+        result = memory_check(synthetic_plan())
+        self.assertEqual(result['relative_layout']['boot_args_offset'], 0xee9000)
+        self.assertFalse(result['qualified'])  # Dynamic reservation ownership is still missing.
+        self.assertTrue(any(x.startswith('memory.dynamic.') for x in result['blockers']))
+
+    def test_fixed_unknown_and_framebuffer_ranges_cannot_be_overridden_by_system_ram(self):
+        for base in (0x70000000, 0x8e000000, 0x7be80000):
+            plan = synthetic_plan(); plan['regions']['xnu_memory']['base'] = base
+            with self.assertRaises(ValueError): memory_check(plan)
+
+    def test_shim_payload_and_xnu_must_not_overlap(self):
+        plan = synthetic_plan(); plan['regions']['payload']['base'] = plan['regions']['shim']['base']
+        with self.assertRaises(ValueError): memory_check(plan)
+
+    def test_bad_sizes_alignment_overflow_and_missing_roles(self):
+        for role, key, value in (('shim', 'size', 4096), ('shim', 'base', 0x45000001),
+                                 ('kernel', 'size', 4096), ('fdt', 'base', (1 << 64) - 4096),
+                                 ('shim', 'base', True)):
+            plan = synthetic_plan(); plan['regions'][role][key] = value
+            with self.assertRaises(ValueError): memory_check(plan)
+        plan = synthetic_plan(); del plan['regions']['payload']
+        with self.assertRaises(ValueError): memory_check(plan)
+
+    def test_wrong_adt_boot_args_offsets_are_rejected(self):
+        plan = synthetic_plan()
+        plan['regions']['adt']['base'] += 8192; plan['regions']['boot_args']['base'] += 8192
+        with self.assertRaises(ValueError): memory_check(plan)
+
+    def test_positive_system_ram_evidence_is_required(self):
+        plan = synthetic_plan()
+        plan['system_ram'] = [dict(base=0x41000000, size=0x1000000, verified=True, evidence='synthetic')]
+        with self.assertRaises(ValueError): memory_check(plan)
+
+    def test_dynamic_reservation_intersection_is_rejected(self):
+        plan = synthetic_plan()
+        r = next(r for r in EVIDENCE['hardware']['dynamic_reservations'] if 'consys-' in r['name'])
+        plan['dynamic_allocations'] = [dict(name=r['name'], base=0x41000000, size=r['size'],
+                                            verified=True, evidence='synthetic')]
+        with self.assertRaises(ValueError): memory_check(plan)
+
+    def test_dynamic_alloc_ranges_do_not_make_outside_dram_usable(self):
+        plan = synthetic_plan()
+        r = next(r for r in EVIDENCE['hardware']['dynamic_reservations'] if 'zone-movable' in r['name'])
+        plan['dynamic_allocations'] = [dict(name=r['name'], base=0x140000000, size=r['size'],
+                                            verified=True, evidence='synthetic')]
+        with self.assertRaises(ValueError): memory_check(plan)
+
+
+class LkTests(unittest.TestCase):
+    def test_recovery_fdt_is_not_treated_as_an_entry_snapshot(self):
+        result = boot.validate_lk(config('lk-contract.toml'), config('memory.toml'))
+        self.assertIn('lk.observed.x0_fdt_pa', result['blockers'])
+        self.assertIn('lk.observed.current_el', result['blockers'])
+        self.assertFalse(result['qualified'])
+
+    def test_el2_cache_enabled_or_wrong_initrd_format_rejected(self):
+        for key, value in (('current_el', 2), ('sctlr_el1', 1), ('sctlr_el1', 0x1000),
+                           ('initrd_property_bytes', 16)):
+            lk = config('lk-contract.toml'); lk['observed'][key] = value
+            with self.assertRaises(ValueError): boot.validate_lk(lk, synthetic_plan())
+
+    def test_actual_payload_end_need_not_equal_page_rounded_allocation(self):
+        lk, plan = config('lk-contract.toml'), synthetic_plan()
+        lk['observed'] = dict(lk['required'], sctlr_el1=0, entry_pa=plan['regions']['shim']['base'],
+                              x0_fdt_pa=plan['regions']['fdt']['base'], fdt_total_size=253104,
+                              initrd_start=plan['regions']['payload']['base'],
+                              initrd_end=plan['regions']['payload']['base'] + 14764592,
+                              initrd_property_bytes=8)
+        self.assertTrue(boot.validate_lk(lk, plan, payload_size=14764592)['structure_valid'])
+        lk['observed']['initrd_end'] -= 1
+        with self.assertRaises(ValueError): boot.validate_lk(lk, plan, payload_size=14764592)
+
+    def test_rejects_header_and_pointer_mismatch(self):
+        with self.assertRaises(ValueError): boot.validate_lk(config('lk-contract.toml'), synthetic_plan(), image=bytes(64))
+        lk = config('lk-contract.toml'); lk['observed']['x0_fdt_pa'] = 0x48000008
+        with self.assertRaises(ValueError): boot.validate_lk(lk, synthetic_plan())
+
+    def test_boot_args_offsets_match_xnu_8796_and_physical_vs_virtual_contract(self):
+        self.assertEqual(boot.BOOT_ARGS.size, 736)
+        raw = boot.BOOT_ARGS.pack(2, 2, 0xfffffff007004000, 0x41000000, 0x2000000, 0x41eea000,
+                                  *([0] * 6), 0, 0xfffffff007eec000, 2428, b'-v', 0, 0x2000000)
+        self.assertEqual(struct.unpack_from('<Q', raw, 16)[0], 0x41000000)
+        self.assertEqual(struct.unpack_from('<Q', raw, 96)[0], 0xfffffff007eec000)
+        self.assertEqual(raw[108:110], b'-v')
+        self.assertEqual(struct.unpack_from('<Q', raw, 720)[0], 0)
+
+
+class PreparationTests(unittest.TestCase):
+    def test_all_three_reports_remain_unqualified_and_payload_adt_is_not_enabled(self):
+        cfg = tomllib.loads((ROOT / 'loader/mapple/loader.toml').read_text())
+        temp_root = ROOT / 'out/test-tmp'; temp_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=temp_root) as tmp:
+            result = boot.prepare(ROOT, cfg, Path(tmp))
+            self.assertFalse(result['handoff_enabled'])
+            self.assertFalse(result['hardware_qualified'])
+            for key in ('apple_adt', 'memory', 'lk'): self.assertFalse(result[key]['qualified'])
+            self.assertTrue((Path(tmp) / 'cannong.candidate.adt').exists())
+            cfg['handoff_enabled'] = True
+            with self.assertRaises(ValueError): boot.prepare(ROOT, cfg, Path(tmp))
+
+    @unittest.skipUnless((ROOT.parent / 'local-evidence/cannong-recovery-active.dtb').exists(), 'local FDT evidence only')
+    def test_recorded_hardware_is_exactly_the_local_active_fdt(self):
+        data = (ROOT.parent / 'local-evidence/cannong-recovery-active.dtb').read_bytes()
+        self.assertEqual(boot.digest(data), EVIDENCE['active_fdt_sha256'])
+        self.assertEqual(boot.extract_fdt(data), EVIDENCE['hardware'])
+        self.assertEqual(len(EVIDENCE['hardware']['fixed_reservations']), 21)
+        self.assertEqual(len(EVIDENCE['hardware']['dynamic_reservations']), 11)
+        with self.assertRaises(ValueError): boot.fdt_nodes(data[:40])
+
+    def test_source_guard_rejects_binaries_and_outputs(self):
+        spec = importlib.util.spec_from_file_location('guard', ROOT / 'scripts/check-source-inputs.py')
+        guard = importlib.util.module_from_spec(spec); spec.loader.exec_module(guard)
+        guard.check_blob('docs/notes.md', b'valid text')
+        for path, data in [('kernel.macho', b'text'), ('out/output.txt', b'text'),
+                           ('blob.txt', b'\0binary'), ('huge.txt', bytes(1048577))]:
+            with self.assertRaises(ValueError): guard.check_blob(path, data)
+
+
+if __name__ == '__main__': unittest.main()

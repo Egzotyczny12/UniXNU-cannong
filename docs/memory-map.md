@@ -72,3 +72,12 @@ and exact reservation nodes. This establishes that the prebuilt DTB is not the
 active, post-fixup memory description; the local files do not identify which
 boot stage performs the adjustment.
 
+
+## Offline preparation
+
+`loader/mapple/boot/evidence.json` preserves the active FDT's 21 fixed and
+11 unresolved dynamic requests plus the conservative iomem gaps above.
+`loader/mapple/boot/memory.toml` deliberately assigns no physical load window.
+The exact System RAM intervals and live LK/FDT/initrd placement still require
+recorded evidence. The checker rejects reservations and overlaps before any
+qualification; see [boot preparation](boot-preparation.md).

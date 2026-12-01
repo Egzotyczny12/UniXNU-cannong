@@ -1,0 +1,34 @@
+schema_version = 1
+format = "apple-adt-little-endian"
+status = "candidate-only"
+# This file records qualification work, not invented Apple identity/clock data.
+# state=running and timebase-frequency stay absent in the generated candidate.
+
+[reviews.boot_cpu]
+verified = false
+evidence = ""
+# Need boot MPIDR_EL1 affinity and XNU CPU/cluster numbering review.
+[reviews.timebase]
+verified = false
+evidence = ""
+# Need CNTFRQ/CNTPCT behaviour and XNU timebase semantics, not just FDT 13 MHz.
+[reviews.gic_binding]
+verified = false
+evidence = ""
+# Two GIC ranges feed ArmCpu; the third FDT tuple and redistributor layout need review.
+[reviews.early_platform]
+verified = false
+evidence = ""
+# ArmDTPlatform/ArmCpu do not by themselves qualify BCM2837-based early XNU paths.
+[reviews.identity]
+verified = false
+evidence = ""
+# iPhone X d22ap/chip-id are reference IPSW identity, not MT6853 hardware identity.
+[reviews.entropy]
+verified = false
+evidence = ""
+# Need runtime entropy policy; no zero or copied iPhone seed is generated.
+[reviews.nvram_proxy]
+verified = false
+evidence = ""
+# Selected ArmDTPlatform needs a valid volatile CHRP proxy; no persistent userdata.

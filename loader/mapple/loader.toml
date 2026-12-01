@@ -16,3 +16,9 @@ adt_size = 0
 evidence_memory_base = 0x40000000
 evidence_memory_size = 0x100000000
 cmdline = "-v keepsyms=1"
+
+[preparation]
+adt = "loader/mapple/boot/adt.toml"
+memory = "loader/mapple/boot/memory.toml"
+lk = "loader/mapple/boot/lk-contract.toml"
+evidence = "loader/mapple/boot/evidence.json"

@@ -1,0 +1,53 @@
+schema_version = 1
+status = "unassigned"
+page_size = 4096
+# All ranges are [base, base+size). No numerical load address is assigned here.
+# A complete positive /proc/iomem System RAM list is not currently stored.
+system_ram = []
+# Resolve every enabled size-only recovery reservation or prove it inactive.
+dynamic_allocations = []
+
+[reviews.system_ram_snapshot]
+verified = false
+evidence = ""
+[reviews.dynamic_reservations]
+verified = false
+evidence = ""
+[reviews.physical_alignment]
+verified = false
+evidence = ""
+# Kernel bootstrap physBase alignment may be stricter than the 4-KiB granule.
+[reviews.ownership_across_lk]
+verified = false
+evidence = ""
+# LK residency and lifetime/reclaim rules must be established before allocation.
+
+[regions.lk_resident]
+verified = false
+evidence = ""
+[regions.shim]
+verified = false
+evidence = ""
+# Image includes its BSS and stacks; reference image_size = 0x14000.
+[regions.payload]
+verified = false
+evidence = ""
+[regions.fdt]
+verified = false
+evidence = ""
+[regions.xnu_memory]
+verified = false
+evidence = ""
+# One contiguous owned window; no memory-hole consumer is implemented here.
+[regions.kernel]
+verified = false
+evidence = ""
+# Begins at xnu_memory.base; extent comes from actual Mach-O segment vmsizes.
+[regions.adt]
+verified = false
+evidence = ""
+# Immediately after the kernel's aligned virtual span, as shim/loader.c does.
+[regions.boot_args]
+verified = false
+evidence = ""
+# Next 4-KiB boundary after ADT; one 4-KiB page, ABI struct size 736 bytes.

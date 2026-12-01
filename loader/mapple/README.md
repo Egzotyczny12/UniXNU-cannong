@@ -39,7 +39,7 @@ resolved or declared bootable.
 `out/mapple/kernel.mapple-staging` connects the real native kernel's virtual
 layout/data to the upstream payload format. It is **not a boot ramdisk**:
 physical base, memory size and ADT size are zero. The patched loader rejects
-these values before copying kernel memory. No placeholder Apple ADT is made.
+these values before copying kernel memory. No incomplete Apple ADT is inserted into the staging payload.
 
 `cannong-shim.elf` and `cannong-shim.diagnostic-only` are build-verification
 outputs. No boot.img, Android chain, firmware package or flashing command is
@@ -60,3 +60,14 @@ real-kernel binding. Its 7-day artifact contains the unchanged native kernel,
 its record, the small shim and the integration report. The generated staging
 payload is checked on the runner but omitted from that artifact to avoid
 storing the kernel twice. Binaries are never committed. No phone is accessed.
+
+## Preparation before any release of the gate
+
+`loader.toml [preparation]` selects the Apple ADT, memory and LK manifests.
+The builder emits a separate candidate Apple ADT and preparation report in
+`out/mapple/boot-preparation`; it does not place that tree or any physical
+allocation into the MAPPLEPL staging payload. The dedicated
+`boot-preparation.yml` workflow validates the preserved reference artifact
+and current shim without recompiling XNU. See
+[`docs/boot-preparation.md`](../../docs/boot-preparation.md) for proof sources,
+layout invariants, commands and all pending hardware qualifications.

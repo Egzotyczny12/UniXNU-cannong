@@ -1,0 +1,37 @@
+schema_version = 1
+status = "requirements-not-observations"
+
+[required]
+current_el = 1
+little_endian = true
+mmu_enabled = false
+dcache_enabled = false
+icache_enabled = false
+x0_role = "physical-live-fdt"
+fdt_alignment = 8
+text_offset = 0
+
+[observed]
+# Intentionally empty. Recovery's /sys/firmware/fdt is not an entry register dump.
+# Need required state plus sctlr_el1, entry_pa, x0_fdt_pa,
+# initrd_start/end, initrd_property_bytes and fdt_total_size from actual LK.
+
+[reviews.entry_snapshot]
+verified = false
+evidence = ""
+[reviews.physical_placement]
+verified = false
+evidence = ""
+[reviews.dtb_initrd_handoff]
+verified = false
+evidence = ""
+[reviews.cache_transition]
+verified = false
+evidence = ""
+[reviews.watchdog_diagnostics]
+verified = false
+evidence = ""
+[reviews.recovery]
+verified = false
+evidence = ""
+# No assumption about fastboot boot, unlock state or recovery-safe boot method.

@@ -1,0 +1,412 @@
+"""Offline Apple ADT / memory / LK contracts. Never authorizes a kernel jump."""
+import hashlib
+import json
+from pathlib import Path
+import struct
+import tomllib
+
+PAGE = 4096
+BOOT_ARGS = struct.Struct('<HH4x10QI4xQI608s4x2Q')
+ROLES = ('lk_resident', 'shim', 'payload', 'fdt', 'xnu_memory', 'kernel', 'adt', 'boot_args')
+CHILDREN = ('kernel', 'adt', 'boot_args')
+REVIEWS = {
+    'adt': {'boot_cpu', 'timebase', 'gic_binding', 'early_platform', 'identity', 'entropy', 'nvram_proxy'},
+    'memory': {'system_ram_snapshot', 'dynamic_reservations', 'physical_alignment', 'ownership_across_lk'},
+    'lk': {'entry_snapshot', 'physical_placement', 'dtb_initrd_handoff', 'cache_transition', 'watchdog_diagnostics', 'recovery'},
+}
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def align(n, step=PAGE):
+    return (n + step - 1) & -step
+
+
+def bounded(root, path):
+    p = (root / path).resolve()
+    if not p.is_relative_to(root.resolve()):
+        raise ValueError('input path escapes its declared workspace')
+    return p
+
+
+def fdt_nodes(blob):
+    """Strict v17 FDT reader, including the header's reservation map."""
+    if len(blob) < 40:
+        raise ValueError('truncated FDT header')
+    magic, total, so, names, reserve, version, compatible, _, ns, ss = struct.unpack_from('>10I', blob)
+    if magic != 0xd00dfeed or version != 17 or compatible > 17 or not 40 <= total <= len(blob):
+        raise ValueError('invalid FDT header')
+    if so & 3 or reserve & 7 or min(so, names, reserve) < 40 or so + ss > total or names + ns > total:
+        raise ValueError('invalid FDT block bounds')
+    stack, nodes, at, limit = [], {}, so, so + ss
+    while at + 4 <= limit:
+        token, = struct.unpack_from('>I', blob, at); at += 4
+        if token == 1:
+            end = blob.find(b'\0', at, limit)
+            if end < 0 or len(stack) >= 64:
+                raise ValueError('invalid FDT node')
+            name = blob[at:end].decode('ascii')
+            if '/' in name or (not stack and name):
+                raise ValueError('invalid FDT node name')
+            path = ('/' + '/'.join(stack[1:] + [name])) if stack else '/'
+            if path in nodes or len(nodes) > 65536:
+                raise ValueError('duplicate/excess FDT node')
+            nodes[path] = {}; stack.append(name); at = align(end + 1, 4)
+        elif token == 2:
+            if not stack: raise ValueError('unbalanced FDT')
+            stack.pop()
+        elif token == 3:
+            if not stack or at + 8 > limit: raise ValueError('FDT property without node')
+            length, offset = struct.unpack_from('>II', blob, at); at += 8
+            end = blob.find(b'\0', names + offset, names + ns) if offset < ns else -1
+            if end < 0 or at + length > limit: raise ValueError('truncated FDT property')
+            key = blob[names + offset:end].decode('ascii')
+            path = '/' + '/'.join(stack[1:])
+            if key in nodes[path]: raise ValueError('duplicate FDT property')
+            nodes[path][key] = blob[at:at + length]; at = align(at + length, 4)
+        elif token == 9:
+            if stack or '/' not in nodes: raise ValueError('incomplete FDT')
+            reserved = []
+            while reserve + 16 <= total:
+                base, size = struct.unpack_from('>QQ', blob, reserve); reserve += 16
+                if not base and not size: return nodes, reserved
+                if base + size >= 1 << 64: raise ValueError('FDT reservation overflow')
+                reserved.append(dict(base=base, size=size))
+            raise ValueError('unterminated FDT reservation map')
+        elif token != 4:
+            raise ValueError('unknown FDT token')
+    raise ValueError('missing FDT end')
+
+
+def cells(raw):
+    if len(raw) % 4: raise ValueError('partial FDT cell')
+    return [int.from_bytes(raw[i:i + 4], 'big') for i in range(0, len(raw), 4)]
+
+
+def ranges(raw, ac, sc):
+    if ac not in (1, 2) or sc not in (0, 1, 2): raise ValueError('unsupported FDT cells')
+    stride = 4 * (ac + sc)
+    if len(raw) % stride: raise ValueError('partial FDT register tuple')
+    return [dict(base=int.from_bytes(raw[i:i + ac * 4], 'big'),
+                 size=int.from_bytes(raw[i + ac * 4:i + stride], 'big')) for i in range(0, len(raw), stride)]
+
+
+def extract_fdt(blob):
+    nodes, reserved_map = fdt_nodes(blob)
+    root = nodes['/']
+    scalar = lambda props, key, default: int.from_bytes(props.get(key, struct.pack('>I', default)), 'big')
+    ac, sc = scalar(root, '#address-cells', 2), scalar(root, '#size-cells', 1)
+    memory = [r for p, n in nodes.items() if p.count('/') == 1 and n.get('device_type') == b'memory\0'
+              for r in ranges(n['reg'], ac, sc)]
+    rm = nodes.get('/reserved-memory', {})
+    rac, rsc = scalar(rm, '#address-cells', ac), scalar(rm, '#size-cells', sc)
+    fixed, dynamic = [], []
+    for path, props in nodes.items():
+        if not path.startswith('/reserved-memory/') or path.count('/') != 2 or props.get('status') == b'disabled\0':
+            continue
+        if 'reg' in props:
+            fixed.extend(dict(name=path, **r) for r in ranges(props['reg'], rac, rsc))
+        elif 'size' in props:
+            dynamic.append(dict(name=path, size=int.from_bytes(props['size'], 'big'),
+                                alignment=int.from_bytes(props.get('alignment', b'\x00'), 'big'),
+                                alloc_ranges=ranges(props.get('alloc-ranges', b''), rac, rsc)))
+    cpu_nodes = nodes.get('/cpus', {})
+    cpus = [dict(affinity=ranges(n['reg'], scalar(cpu_nodes, '#address-cells', 1), 0)[0]['base'],
+                 compatible=n['compatible'].rstrip(b'\0').decode())
+            for p, n in nodes.items() if p.startswith('/cpus/') and n.get('device_type') == b'cpu\0']
+    gics = [(p, n) for p, n in nodes.items() if b'arm,gic-v3\0' in n.get('compatible', b'')]
+    if len(memory) != 1 or len(gics) != 1 or len(cpus) != 8:
+        raise ValueError('unexpected cannong recovery topology')
+    gic_path, gic = gics[0]
+    parent = nodes[gic_path.rsplit('/', 1)[0] or '/']
+    timer = next(n for n in nodes.values() if b'arm,armv8-timer\0' in n.get('compatible', b''))
+    return dict(model=root['model'].rstrip(b'\0').decode(),
+                compatible=root['compatible'].rstrip(b'\0').decode().split('\0'),
+                memory=memory, fixed_reservations=fixed, dynamic_reservations=dynamic,
+                header_reservations=reserved_map, cpus=cpus,
+                gic_reg=ranges(gic['reg'], scalar(parent, '#address-cells', ac), scalar(parent, '#size-cells', sc)),
+                timer_frequency_fdt=int.from_bytes(timer['clock-frequency'], 'big'),
+                timer_interrupts=cells(timer['interrupts']),
+                psci_method=nodes['/psci']['method'].rstrip(b'\0').decode())
+
+
+def adt_node(name, properties=None, children=()):
+    props = {'name': name.encode('ascii') + b'\0', **(properties or {})}
+    if len(props) > 256 or len(children) > 256: raise ValueError('excess ADT entries')
+    result = bytearray(struct.pack('<II', len(props), len(children)))
+    for key, raw in props.items():
+        if not key or len(key.encode('ascii')) > 31 or '\0' in key or len(raw) > 1048576:
+            raise ValueError('invalid Apple ADT property')
+        result.extend(struct.pack('<32sI', key.encode(), len(raw)))
+        result.extend(raw); result.extend(bytes(-len(raw) % 4))
+    return bytes(result) + b''.join(children)
+
+
+def read_adt(blob):
+    if not 8 <= len(blob) <= 4 * 1048576: raise ValueError('invalid ADT size')
+    nodes = {}
+    def visit(at, parent, depth):
+        if depth > 32 or at + 8 > len(blob) or len(nodes) > 256: raise ValueError('truncated/excess ADT')
+        np, nc = struct.unpack_from('<II', blob, at); at += 8
+        if np > 256 or nc > 256: raise ValueError('excess ADT counts')
+        props = {}
+        for _ in range(np):
+            if at + 36 > len(blob): raise ValueError('truncated ADT property header')
+            key, size = struct.unpack_from('<32sI', blob, at); at += 36
+            nul = key.find(b'\0')
+            if nul <= 0 or any(key[nul:]) or size & 0x80000000 or at + align(size, 4) > len(blob):
+                raise ValueError('invalid ADT property name/length')
+            key = key[:nul].decode('ascii')
+            if key in props: raise ValueError('duplicate ADT property')
+            props[key] = blob[at:at + size]
+            if any(blob[at + size:at + align(size, 4)]): raise ValueError('nonzero ADT padding')
+            at += align(size, 4)
+        name = props.get('name', b'')
+        if not name.endswith(b'\0') or b'\0' in name[:-1] or b'/' in name: raise ValueError('invalid ADT node name')
+        name = name[:-1].decode('ascii')
+        path = '/' if depth == 0 else parent.rstrip('/') + '/' + name
+        if not name or path in nodes: raise ValueError('duplicate/empty ADT node')
+        nodes[path] = props
+        for _ in range(nc): at = visit(at, path, depth + 1)
+        return at
+    if visit(0, '', 0) != len(blob): raise ValueError('trailing ADT bytes')
+    return nodes
+
+
+def candidate_adt(evidence):
+    hw = evidence['hardware']
+    cpus = [adt_node('cpu' + str(i), {'device_type': b'cpu\0', 'reg': struct.pack('<I', cpu['affinity']),
+                                    'compatible': cpu['compatible'].encode() + b'\0'}) for i, cpu in enumerate(hw['cpus'])]
+    # This is an address translation candidate derived solely from the two GIC
+    # regions consumed by ArmCpu. It does NOT qualify the SoC-wide bus or the
+    # third FDT GIC tuple. Do not copy Apple MMIO timer properties into this tree.
+    regions = hw['gic_reg'][:2]
+    base = min(r['base'] for r in regions)
+    span = max(r['base'] + r['size'] for r in regions) - base
+    gic = adt_node('intc', {'compatible': b'arm,gic-v3\0',
+                          'reg': b''.join(struct.pack('<QQ', r['base'] - base, r['size']) for r in regions)})
+    bus = adt_node('arm-io', {'device_type': b'arm-io\0', '#address-cells': struct.pack('<I', 2),
+                            '#size-cells': struct.pack('<I', 2), 'ranges': struct.pack('<QQQ', 0, base, span)}, [gic])
+    return adt_node('device-tree', {'model': b'Xiaomi Redmi Note 9T (cannong)\0',
+                                   'compatible': b'xiaomi,cannong\0mediatek,MT6853\0'},
+                    [adt_node('chosen', children=[adt_node('memory-map')]), adt_node('cpus', children=cpus),
+                     bus, adt_node('psci', {'method': hw['psci_method'].encode() + b'\0'}),
+                     adt_node('defaults'), adt_node('options')])
+
+
+def review_blocks(table, prefix):
+    if table.get('schema_version') != 1 or set(table.get('reviews', {})) != REVIEWS[prefix]:
+        raise ValueError(prefix + ': missing/unknown qualification reviews or schema')
+    blockers = []
+    for name, item in table['reviews'].items():
+        if type(item.get('verified')) is not bool or not isinstance(item.get('evidence'), str):
+            raise ValueError(prefix + ': invalid review record')
+        if not item['verified'] or not item['evidence'].strip():
+            blockers.append(prefix + '.' + name)
+    return blockers
+
+
+def validate_adt(blob, config, evidence):
+    nodes = read_adt(blob); hw = evidence['hardware']
+    if config.get('format') != 'apple-adt-little-endian' or nodes['/']['name'] != b'device-tree\0':
+        raise ValueError('wrong ADT root/format')
+    missing = []
+    for path in ('/chosen', '/chosen/memory-map', '/cpus', '/arm-io', '/arm-io/intc', '/psci', '/defaults', '/options'):
+        if path not in nodes: raise ValueError('required ADT node missing: ' + path)
+    cpus = [props for p, props in nodes.items() if p.startswith('/cpus/')]
+    if len(cpus) != len(hw['cpus']): raise ValueError('ADT CPU count differs from FDT evidence')
+    for props, observed in zip(cpus, hw['cpus']):
+        if props.get('reg') != struct.pack('<I', observed['affinity']) or props.get('device_type') != b'cpu\0':
+            raise ValueError('ADT CPU affinity/type differs from FDT evidence')
+    running = [p for p in cpus if p.get('state') == b'running\0']
+    if len(running) != 1: missing.append('adt.boot_cpu_state_and_affinity')
+    if any(len(p.get('timebase-frequency', b'')) != 4 or p.get('timebase-frequency') == bytes(4) for p in cpus):
+        missing.append('adt.qualified_timebase_frequency')
+    if nodes['/psci'].get('method') != hw['psci_method'].encode() + b'\0': raise ValueError('wrong ADT PSCI conduit')
+    if len(nodes['/arm-io'].get('ranges', b'')) != 24 or len(nodes['/arm-io/intc'].get('reg', b'')) != 32:
+        raise ValueError('ArmCpu bus/GIC property widths do not match selected driver')
+    if nodes['/arm-io/intc'].get('compatible') != b'arm,gic-v3\0':
+        raise ValueError('wrong ADT GIC driver binding')
+    child, physical, size = struct.unpack('<3Q', nodes['/arm-io']['ranges'])
+    gic = struct.unpack('<4Q', nodes['/arm-io/intc']['reg'])
+    for i, r in enumerate(hw['gic_reg'][:2]):
+        if gic[i * 2] < child or gic[i * 2] - child + gic[i * 2 + 1] > size or \
+                (physical + gic[i * 2] - child, gic[i * 2 + 1]) != (r['base'], r['size']):
+            raise ValueError('ADT GIC translation differs from MT6853 FDT')
+    chosen = nodes['/chosen']
+    if len(chosen.get('random-seed', b'')) < 64 or not any(chosen.get('random-seed', b'')):
+        missing.append('adt.runtime_entropy_policy_and_seed')
+    if len(chosen.get('nvram-bank-size', b'')) != 4 or not chosen.get('nvram-proxy-data'):
+        missing.append('adt.volatile_nvram_proxy_for_ArmDTPlatform')
+    return dict(structure_valid=True, format='Apple ADT little-endian', bytes=len(blob), nodes=len(nodes),
+                sha256=digest(blob), qualified=False, blockers=sorted(set(missing + review_blocks(config, 'adt'))))
+
+
+def interval(item, label):
+    base, size = item.get('base'), item.get('size')
+    if type(base) is not int or type(size) is not int or base <= 0 or size <= 0 or base + size >= 1 << 64:
+        raise ValueError(label + ': invalid base/size')
+    return base, base + size
+
+
+def overlaps(a, b): return a[0] < b[1] and b[0] < a[1]
+
+
+def validate_memory(plan, evidence, *, kernel_span=None, adt_size=None, shim_size=None, payload_size=None):
+    if plan.get('page_size') != PAGE or set(plan.get('regions', {})) != set(ROLES):
+        raise ValueError('memory page size/region roles differ from the loader')
+    hw = evidence['hardware']; bank = interval(hw['memory'][0], 'observed DRAM')
+    forbidden = [interval(r, 'reservation') for r in hw['fixed_reservations'] + hw['header_reservations'] + evidence['unexplained_iomem_gaps']]
+    assigned, blockers = {}, review_blocks(plan, 'memory')
+    for role in ROLES:
+        item = plan.get('regions', {}).get(role)
+        if item is None: raise ValueError('memory plan is missing role ' + role)
+        if ('base' in item) != ('size' in item): raise ValueError('partial memory assignment: ' + role)
+        if 'base' not in item:
+            blockers.append('memory.region.' + role); continue
+        value = interval(item, role)
+        if value[0] % PAGE or value[1] % PAGE or value[0] < bank[0] or value[1] > bank[1]:
+            raise ValueError('misaligned/out-of-DRAM memory region: ' + role)
+        if any(overlaps(value, r) for r in forbidden): raise ValueError('memory overlaps reserved/unknown range: ' + role)
+        if item.get('verified') is not True or not item.get('evidence', '').strip(): blockers.append('memory.unverified.' + role)
+        assigned[role] = value
+    outside = ('lk_resident', 'shim', 'payload', 'fdt', 'xnu_memory')
+    for i, a in enumerate(outside):
+        for b in outside[i + 1:]:
+            if a in assigned and b in assigned and overlaps(assigned[a], assigned[b]):
+                raise ValueError('memory region overlap: ' + a + '/' + b)
+    for i, a in enumerate(CHILDREN):
+        if a in assigned and 'xnu_memory' in assigned and not (assigned['xnu_memory'][0] <= assigned[a][0] < assigned[a][1] <= assigned['xnu_memory'][1]):
+            raise ValueError(a + ' lies outside XNU-owned memory')
+        for b in CHILDREN[i + 1:]:
+            if a in assigned and b in assigned and overlaps(assigned[a], assigned[b]): raise ValueError('XNU child regions overlap')
+    sizes = dict(kernel=kernel_span, adt=align(adt_size) if adt_size else None, shim=shim_size,
+                 payload=align(payload_size) if payload_size else None, boot_args=PAGE)
+    for role, minimum in sizes.items():
+        if role in assigned and minimum is not None and assigned[role][1] - assigned[role][0] < minimum:
+            raise ValueError('memory region too small: ' + role)
+    # The current upstream loader uses fixed relative placement, not an allocator.
+    layout = None
+    if kernel_span is not None and adt_size is not None:
+        layout = dict(kernel_offset=0, kernel_span=kernel_span, adt_offset=kernel_span, adt_bytes=adt_size,
+                      boot_args_offset=align(kernel_span + adt_size), boot_args_bytes=PAGE,
+                      top_of_kernel_data_offset=align(kernel_span + adt_size) + PAGE)
+        if all(r in assigned for r in ('xnu_memory', 'kernel', 'adt', 'boot_args')):
+            base = assigned['xnu_memory'][0]
+            if (assigned['kernel'][0], assigned['adt'][0], assigned['boot_args'][0]) != \
+                    (base, base + kernel_span, base + layout['boot_args_offset']):
+                raise ValueError('assigned offsets differ from shim loader placement')
+            if base + layout['top_of_kernel_data_offset'] > assigned['xnu_memory'][1]: raise ValueError('boot_args exceeds XNU window')
+    else: blockers.append('memory.native_kernel_extent')
+    # Missing positive System RAM evidence is not replaced by the enclosing bank.
+    allowed = plan.get('system_ram', [])
+    if not allowed: blockers.append('memory.confirmed_system_ram_ranges')
+    for r in allowed:
+        value = interval(r, 'System RAM')
+        if not bank[0] <= value[0] < value[1] <= bank[1]: raise ValueError('System RAM exceeds DRAM bank')
+        if r.get('verified') is not True or not r.get('evidence', '').strip():
+            blockers.append('memory.unverified_system_ram')
+    for role, value in assigned.items():
+        if allowed and not any(interval(r, 'System RAM')[0] <= value[0] < value[1] <= interval(r, 'System RAM')[1] for r in allowed):
+            raise ValueError('assigned region lacks positive System RAM coverage: ' + role)
+    dynamic = plan.get('dynamic_allocations', [])
+    resolved_dynamic = []
+    known_names = {r['name'] for r in hw['dynamic_reservations']}
+    if any(r.get('name') not in known_names for r in dynamic): raise ValueError('unknown dynamic allocation name')
+    for r in hw['dynamic_reservations']:
+        matches = [a for a in dynamic if a.get('name') == r['name']]
+        if not matches:
+            blockers.append('memory.dynamic.' + r['name']); continue
+        if len(matches) != 1 or matches[0].get('verified') is not True or not matches[0].get('evidence', '').strip():
+            raise ValueError('unverified/duplicate dynamic reservation')
+        item = matches[0]; value = interval(item, r['name'])
+        if not bank[0] <= value[0] < value[1] <= bank[1]: raise ValueError('dynamic reservation outside observed DRAM')
+        if item['size'] < r['size'] or r['alignment'] and item['base'] % r['alignment']:
+            raise ValueError('dynamic reservation size/alignment mismatch')
+        if r['alloc_ranges'] and not any(a['base'] <= value[0] < value[1] <= a['base'] + a['size'] for a in r['alloc_ranges']):
+            raise ValueError('dynamic reservation outside alloc-ranges')
+        if any(overlaps(value, v) for v in assigned.values()): raise ValueError('memory overlaps dynamic reservation')
+        if any(overlaps(value, v) for v in resolved_dynamic): raise ValueError('dynamic reservations overlap each other')
+        resolved_dynamic.append(value)
+    return dict(structure_valid=True, qualified=False, blockers=sorted(set(blockers)), relative_layout=layout,
+                assigned_regions={k: dict(base=v[0], size=v[1] - v[0]) for k, v in assigned.items()})
+
+
+def validate_lk(contract, plan, *, image=None, payload_size=None):
+    expected = contract['required']
+    required = dict(current_el=1, little_endian=True, mmu_enabled=False, dcache_enabled=False, icache_enabled=False,
+                    x0_role='physical-live-fdt', fdt_alignment=8, text_offset=0)
+    if expected != required: raise ValueError('LK requirements drift from compiled cannong shim')
+    blockers = review_blocks(contract, 'lk')
+    observed = contract.get('observed', {})
+    for key in required:
+        if key not in observed: blockers.append('lk.observed.' + key)
+        elif type(observed[key]) is not type(required[key]) or observed[key] != required[key]:
+            raise ValueError('LK observed state violates shim entry: ' + key)
+    if 'sctlr_el1' not in observed: blockers.append('lk.observed.sctlr_el1')
+    elif type(observed['sctlr_el1']) is not int or not 0 <= observed['sctlr_el1'] < 1 << 64 or observed['sctlr_el1'] & 0x1005:
+        raise ValueError('LK SCTLR_EL1 has MMU/cache enabled')
+    regions = plan.get('regions', {})
+    for key, role in (('entry_pa', 'shim'), ('x0_fdt_pa', 'fdt'), ('initrd_start', 'payload')):
+        if key not in observed: blockers.append('lk.observed.' + key); continue
+        if 'base' not in regions.get(role, {}): blockers.append('lk.memory_binding.' + key); continue
+        value = regions[role]['base']
+        if type(observed[key]) is not int or observed[key] != value: raise ValueError('LK pointer/memory plan mismatch: ' + key)
+    for key in ('initrd_end', 'fdt_total_size', 'initrd_property_bytes'):
+        if key not in observed: blockers.append('lk.observed.' + key)
+        elif type(observed[key]) is not int or observed[key] <= 0: raise ValueError('invalid LK field: ' + key)
+    if 'initrd_property_bytes' in observed and observed['initrd_property_bytes'] not in (4, 8):
+        raise ValueError('initrd properties must have 4/8 bytes for upstream fdt_chosen_u64')
+    if 'initrd_end' in observed and 'base' in regions.get('payload', {}):
+        base, end = interval(regions['payload'], 'payload')
+        if not base < observed['initrd_end'] <= end or payload_size and observed['initrd_end'] < base + payload_size:
+            raise ValueError('LK initrd length exceeds allocation or truncates payload')
+    if 'fdt_total_size' in observed and 'size' in regions.get('fdt', {}) and observed['fdt_total_size'] > regions['fdt']['size']:
+        raise ValueError('LK FDT exceeds its allocation')
+    if image is not None:
+        if len(image) < 64 or image[56:60] != b'ARM\x64' or struct.unpack_from('<Q', image, 8)[0] != 0 or \
+                struct.unpack_from('<Q', image, 16)[0] != len(image) or struct.unpack_from('<Q', image, 24)[0] != 10:
+            raise ValueError('shim arm64 Image header differs from LK contract')
+    return dict(structure_valid=True, qualified=False, image_header_checked=image is not None, blockers=sorted(set(blockers)))
+
+
+def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, active_fdt=None, shim_image=None):
+    paths = loader_config['preparation']
+    evidence = json.loads(bounded(root, paths['evidence']).read_text())
+    adt_cfg, memory_cfg, lk_cfg = [tomllib.loads(bounded(root, paths[k]).read_text()) for k in ('adt', 'memory', 'lk')]
+    if loader_config['handoff_enabled'] or any(loader_config[k] for k in ('physical_base', 'memory_size', 'adt_size')):
+        raise ValueError('this stage cannot enable a runtime handoff')
+    if active_fdt is not None:
+        data = active_fdt.read_bytes()
+        if digest(data) != evidence['active_fdt_sha256'] or extract_fdt(data) != evidence['hardware']:
+            raise ValueError('active FDT differs from recorded cannong evidence')
+    candidate = candidate_adt(evidence)
+    adt = validate_adt(candidate, adt_cfg, evidence)
+    kernel_span = None
+    if kernel_info:
+        segs = kernel_info['segments']
+        kernel_span = align(max(s['vmaddr'] + s['vmsize'] for s in segs)) - min(s['vmaddr'] for s in segs)
+    memory = validate_memory(memory_cfg, evidence, kernel_span=kernel_span, adt_size=len(candidate),
+                             shim_size=shim_info.get('image_bytes') if shim_info else None,
+                             payload_size=kernel_info.get('payload_bytes') if kernel_info else None)
+    lk = validate_lk(lk_cfg, memory_cfg, image=shim_image,
+                     payload_size=kernel_info.get('payload_bytes') if kernel_info else None)
+    blockers = sorted(set(adt['blockers'] + memory['blockers'] + lk['blockers']))
+    report = dict(schema_version=1, mode='offline-preparation-only', hardware_qualified=False,
+                  handoff_enabled=False, boot_verified=False, active_fdt_checked=active_fdt is not None,
+                  inputs=dict(native_sha256=kernel_info.get('native_sha256') if kernel_info else None,
+                              kernel_entry_va=kernel_info.get('entry_va') if kernel_info else None,
+                              shim_sha256=digest(shim_image) if shim_image is not None else None,
+                              active_fdt_sha256=evidence['active_fdt_sha256']),
+                  evidence_sha256=digest(bounded(root, paths['evidence']).read_bytes()),
+                  apple_adt=adt, memory=memory, lk=lk, blockers=blockers,
+                  boot_args_abi=dict(revision=2, version=2, bytes=BOOT_ARGS.size,
+                                     virtBase_offset=8, physBase_offset=16, deviceTreeP_offset=96,
+                                     deviceTreeP_kind='virtual', entry_x0_kind='physical-boot-args',
+                                     CommandLine_offset=108, bootFlags_offset=720))
+    out.mkdir(parents=True, exist_ok=True)
+    (out / 'cannong.candidate.adt').write_bytes(candidate)
+    (out / 'preparation-report.json').write_text(json.dumps(report, indent=2) + '\n')
+    return report

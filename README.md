@@ -65,6 +65,16 @@ these are unqualified, not inferred from the 4-GiB recovery map. The shim's
 handoff gate stays zero and the loader rejects the incomplete staging header.
 This verifies source/format integration only, not a bootable MT6853 loader.
 
+## Offline boot preparation
+
+The three manifests under `loader/mapple/boot` and `scripts/prepare-boot.py`
+validate Apple ADT structure, unassigned physical memory roles and LK entry
+requirements. The 21 fixed and 11 dynamic recovery reservations are preserved
+as small text evidence; no free load address is inferred. The generated Apple
+ADT is a **candidate**, never a qualified hardware description or payload
+input. All preparation reports and the runtime handoff gate stay disabled.
+See [sources, constraints and the exact missing values](docs/boot-preparation.md).
+
 ## Next bring-up checkpoints
 
 1. Build the native kernel on the `macos-26` Actions runner and review its logs.

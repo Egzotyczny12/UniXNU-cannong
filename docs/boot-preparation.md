@@ -1,0 +1,124 @@
+# Cannong: offline preparation before an XNU jump
+
+This stage validates preparation structures. It does **not** qualify the phone
+or authorize a jump, boot-image packaging, firmware changes or device tests.
+All runtime placement fields in `loader.toml` remain zero and the existing
+`cannong_handoff_ready` gate remains unset. The candidate ADT is never added
+to the MAPPLEPL staging payload. No user space or user data is produced.
+
+## Evidence and sources
+
+- `docs/memory-map.md`, `dts/board.dts`, `socs/mt6853/dts/mt6853.dtsi` and the
+  local active recovery FDT (253104 bytes, SHA-256
+  `6adcd54ba713edf2a0fe123274fd2164547f39541f38dfb6c031381ad9b8b17e`).
+- `loader/mapple/boot/evidence.json`: small, reproducible inventory extracted
+  from that FDT: one 4-GiB bank, 21 fixed reservations, 11 unresolved dynamic
+  requests, eight CPU affinities, three GIC tuples, PSCI and timer evidence.
+  The seven unexplained iomem gaps come from `docs/memory-map.md` and are
+  conservatively excluded. The complete 19 System RAM intervals were not
+  retained as a local evidence file; the total alone is not an allocator.
+- Build `46735861196` / `456c59c`: the preserved native SHA-256 record, Mach-O,
+  shim ELF, arm64 Image header and integration report. The CLI validates all
+  hashes and reserializes the kernel segments, without executing the result.
+- [XNU 8796.141.3 boot_args](https://github.com/apple-oss-distributions/xnu/blob/1b191cb58250d0705d8a51287127505aa4bc0789/pexpert/pexpert/arm64/boot.h)
+  and [early PE initialization](https://github.com/apple-oss-distributions/xnu/blob/1b191cb58250d0705d8a51287127505aa4bc0789/pexpert/arm/pe_identify_machine.c).
+- [ArmCpu](https://github.com/UniXNU/ArmCpu/blob/5f3702697ed80fd2e98594de1af7e32b4b77b08b/ArmCpu.cpp)
+  and [ArmDTPlatform](https://github.com/UniXNU/ArmDTPlatform/blob/e8bd8d5de395c6cbc00d762c1bef57dbd15a448d/ArmDTPlatform.cpp)
+  at the selected core revisions; the Apple DT codec in UniXNU's
+  `scripts/unixnu/devicetree.py`; the pinned Mapple `shim/loader.c` and `start.S`.
+
+## Apple ADT
+
+`boot/adt.toml` records required reviews. The codec emits real little-endian
+Apple nodes/properties (not FDT/DTB bytes with a different filename), validates
+counts, nesting, names, padding, lengths and unique children, and checks the
+selected ArmCpu property widths and physical GIC translations against MT6853.
+
+The 2428-byte **candidate** has `/chosen/memory-map`, eight `/cpus/cpuN` nodes,
+`/arm-io/intc`, `/psci`, `/defaults` and `/options`. CPU reg values and PSCI are
+observed values. Its bus translation is explicitly a candidate derived only
+from the two GIC ranges consumed by ArmCpu; it is not a qualified SoC-wide
+bus map. The third GIC tuple is retained in evidence and requires review.
+
+Missing values are omitted, not filled with iPhone X identity or guessed
+clocks: the actual running CPU, `timebase-frequency`, runtime entropy and
+volatile CHRP NVRAM proxy remain unqualified. The selected ArmDTPlatform
+requires a usable proxy even without persistent user data. Early XNU PE/
+interrupt/timer paths and platform matching also require review: the existing
+BCM2837 build recipe is not proof of an MT6853 early platform implementation.
+
+## Memory contract
+
+`boot/memory.toml` has eight explicitly unassigned roles. All intervals are
+exclusive-end `[base, base+size)`. The validator checks 64-bit bounds, 4-KiB
+allocation alignment, positive System RAM evidence, fixed/header reservations,
+unexplained gaps, final dynamic allocations and pairwise collisions.
+The 4-KiB granule does not qualify any stricter XNU physical-bootstrap alignment.
+
+| Role | Constraint |
+| --- | --- |
+| `lk_resident` | Live LK code/data to protect; lifetime/ownership unresolved |
+| `shim` | Includes its BSS and stacks; reference image size `0x14000` |
+| `payload` | Source MAPPLEPL allocation; disjoint from destinations |
+| `fdt` | Live LK DTB allocation, not an assumed recovery DTB address |
+| `xnu_memory` | One contiguous owned window; no memory-hole consumer is implemented |
+| `kernel` | Starts at `xnu_memory.base`; span from segment vmsizes, not file length |
+| `adt` | Starts immediately after aligned kernel span; includes copy padding |
+| `boot_args` | Next 4-KiB boundary after ADT, one page |
+
+The first five roles are mutually disjoint. The last three are disjoint
+children of `xnu_memory`. Final dynamic reservations must fit their FDT
+size/alignment/alloc-ranges constraints and must not intersect any live region.
+No free physical range is selected automatically.
+
+For the preserved kernel the **relative**, unallocated layout is:
+
+| Item | Offset from an as-yet unknown XNU physical base |
+| --- | ---: |
+| Kernel start | `0` |
+| Kernel end / candidate ADT start | `0xee8000` |
+| boot_args page | `0xee9000` |
+| topOfKernelData | `0xeea000` |
+
+These offsets change if the kernel or eventual qualified ADT changes.
+`boot_args` Revision/Version 2 has 736 bytes: virtBase offset 8, physBase 16,
+deviceTreeP 96 (a **virtual** pointer), CommandLine 108, bootFlags 720.
+Entry x0 must be a **physical** boot_args pointer. No boot_args binary is
+created at an invented physical address.
+
+## LK contract
+
+`boot/lk-contract.toml` separates **required** state from **observed** state.
+The required current shim contract is AArch64 little-endian EL1 with MMU,
+D-cache and I-cache disabled; start.S then masks interrupts, selects SP_EL1
+and initializes its own stack/vectors/BSS. x0 must point to a valid live,
+8-byte-aligned FDT. Header text_offset is zero and image_size covers BSS/
+stacks; neither implies LK's actual load address.
+
+Qualification needs an entry register/state snapshot (CurrentEL/SCTLR_EL1),
+shim entry PA, x0 FDT PA/total size, and live `/chosen/linux,initrd-start/end`
+properties of 4 or 8 bytes. The exact initrd byte end need not equal its
+page-rounded allocation end, but must contain the whole payload. Pointer
+values are checked against the memory plan. The recovery FDT proves none
+of these runtime register or placement values. Watchdog handling, diagnostics,
+cache transitions and a verified recovery-safe boot method remain open.
+
+## Verification
+
+```sh
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+python3 scripts/prepare-boot.py --artifact-dir out/actions/46735861196 \
+  --active-fdt ../local-evidence/cannong-recovery-active.dtb
+# Expected exit 2: current hardware is intentionally not qualified.
+python3 scripts/prepare-boot.py --artifact-dir out/actions/46735861196 --require-qualified
+python3 scripts/check-source-inputs.py
+```
+
+Generated candidates/reports stay in ignored `out/boot-preparation` or
+`out/mapple/boot-preparation`. The Mapple builder includes the report and
+continues producing the same **non-runnable** payload with ADT/placement unset.
+`boot-preparation.yml` validates the preserved kernel and current shim on macOS
+without rebuilding XNU or touching a phone. `hardware_qualified=false` is a
+required result; a green validation workflow means valid preparation only.
+The source guard checks staged Git blobs and rejects generated/binary inputs
+and files above 1 MiB, while allowing the explicit pinned source gitlink.
