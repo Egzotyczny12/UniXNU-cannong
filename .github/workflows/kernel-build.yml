@@ -108,7 +108,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           JOBS: "1"
         run: |
-          if ./unixnu build kernel; then
+          if ./unixnu build kernel --skip-prelink; then
             exit 0
           fi
           LOG_DIR="$GITHUB_WORKSPACE/UniXNU/out/cannong/ios-16.7.16-20H392/cannong/logs"

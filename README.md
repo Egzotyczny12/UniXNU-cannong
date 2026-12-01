@@ -36,6 +36,13 @@ sleep/wake is unimplemented. Registration returns `KERN_NOT_SUPPORTED`;
 CPU, GIC and timer bring-up remain selected. The patch was checked against
 ArmCpu `5f3702697ed80fd2e98594de1af7e32b4b77b08b` and fails closed on source drift.
 
+Run `46727916627` completed the native compile and final link, then exposed a
+missing native-output staging configuration. The workflow now explicitly
+uses `./unixnu build kernel --skip-prelink`; `[kernel.prelink].kernel` supplies
+only the native executable path required even in that mode. No prelink tool,
+original kernelcache or kext merge is configured. The generated kernel record
+must retain `mode = native-only` and `boot_verified = false`.
+
 The macOS workflow builds **only the XNU kernel** after these inputs exist. It
 does not build firmware or a boot image. UEFI, the firmware/device-tree
 handoff, and a verified recovery-safe boot method remain open work.
