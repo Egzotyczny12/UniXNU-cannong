@@ -27,11 +27,12 @@ def validate(payload, kernel_bytes, build_report):
         raise ValueError('MAPPLEPL virtual bounds differ from build report')
     ranges = []
     actual = []
+    table_end = HEADER.size + count * SEGMENT.size
     for index, expected in enumerate(expected_segments):
         va, size, offset, length = SEGMENT.unpack_from(payload, HEADER.size + index * SEGMENT.size)
         if (va, size, length) != (expected['vmaddr'], expected['vmsize'], expected['filesize']):
             raise ValueError('MAPPLEPL segment metadata differs from build report')
-        if offset < HEADER.size + count * SEGMENT.size or offset + length > adt_offset or offset & 7:
+        if offset < table_end or offset + length > adt_offset or offset & 7:
             raise ValueError('MAPPLEPL segment data bounds/alignment invalid')
         if any(payload[offset + length: min(adt_offset, (offset + length + 7) & ~7)]):
             raise ValueError('MAPPLEPL segment padding is not zero')
@@ -40,6 +41,15 @@ def validate(payload, kernel_bytes, build_report):
         ranges.append((offset, offset + length))
         actual.append(dict(name=expected['name'], vmaddr=va, vmsize=size,
                            filesize=length, sha256=sha256(payload[offset:offset + length])))
+    cursor = table_end
+    for start, end in sorted(ranges):
+        if start < cursor:
+            raise ValueError('MAPPLEPL segment data overlaps or is out of bounds')
+        if any(payload[cursor:start]):
+            raise ValueError('MAPPLEPL contains nonzero data outside segments')
+        cursor = end
+    if any(payload[cursor:adt_offset]):
+        raise ValueError('MAPPLEPL trailing padding is not zero')
     if not any(s['vmaddr'] <= entry < s['vmaddr'] + s['filesize'] and s['protection'] & 4
                for s in expected_segments):
         raise ValueError('MAPPLEPL entry is outside executable segment')

@@ -38,6 +38,12 @@ class MappleContainerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 container.validate(payload, self.kernel, self.report)
 
+    def test_rejects_nonzero_trailing_container_data(self):
+        payload = bytearray(self.payload + b'\x7f')
+        struct.pack_into('<Q', payload, 32, len(payload))
+        with self.assertRaisesRegex(ValueError, 'trailing padding'):
+            container.validate(payload, self.kernel, self.report)
+
     def test_rejects_bounds_overlap_metadata_and_enabled_physical_fields(self):
         mutations = []
         bad = bytearray(self.payload); struct.pack_into('<Q', bad, 0x2a8 + 16, len(bad) + 1); mutations.append(bad)

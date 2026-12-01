@@ -463,10 +463,18 @@ def validate_lk(contract, plan, *, image=None, payload_size=None):
     return dict(structure_valid=True, qualified=False, image_header_checked=image is not None, blockers=sorted(set(blockers)))
 
 
-def readiness_matrix(blockers):
-    """Explain every gate while keeping execution independently hard-disabled."""
-    conditions = [{'id': name, 'status': 'BLOCKED', 'reason': name}
-                  for name in sorted(set(blockers))]
+def readiness_matrix(blockers, passed=()):
+    """Report successful structural checks without qualifying the hardware handoff."""
+    blocked = sorted(set(blockers))
+    blocked_ids = set(blocked)
+    conditions = [
+        {'id': name, 'status': 'BLOCKED', 'reason': name}
+        for name in blocked
+    ]
+    conditions.extend(
+        {'id': name, 'status': 'READY', 'reason': 'structural validation passed'}
+        for name in sorted(set(passed) - blocked_ids)
+    )
     conditions.append({
         'id': 'xnu_handoff',
         'status': 'BLOCKED',
@@ -498,7 +506,9 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
                      payload_size=kernel_info.get('payload_bytes') if kernel_info else None)
     blockers = sorted(set(adt['blockers'] + memory['blockers'] + lk['blockers']))
     package = adt_data_package(evidence, adt, memory, lk)
-    readiness = readiness_matrix(blockers)
+    readiness = readiness_matrix(blockers, ('adt_structure', 'memory_layout_structure',
+                                             'lk_contract_structure',
+                                             *(['mapple_container_structure'] if kernel_info and kernel_info.get('mapple_container', {}).get('valid') else [])))
     report = dict(schema_version=1, mode='offline-preparation-only', hardware_qualified=False,
                   handoff_enabled=False, boot_verified=False, active_fdt_checked=active_fdt is not None,
                   inputs=dict(native_sha256=kernel_info.get('native_sha256') if kernel_info else None,

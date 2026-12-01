@@ -38,12 +38,13 @@ def memory_check(plan, evidence=EVIDENCE):
 
 class ReadinessMatrixTests(unittest.TestCase):
     def test_every_blocker_is_reported_and_handoff_always_blocked(self):
-        matrix = boot.readiness_matrix(['lk.entry', 'memory.ram', 'lk.entry'])
+        matrix = boot.readiness_matrix(['lk.entry', 'memory.ram', 'lk.entry'], ['adt_structure'])
         self.assertEqual(matrix['status'], 'BLOCKED')
         self.assertFalse(matrix['jump_authorized'])
         statuses = {item['id']: item['status'] for item in matrix['conditions']}
         self.assertEqual(statuses['lk.entry'], 'BLOCKED')
         self.assertEqual(statuses['memory.ram'], 'BLOCKED')
+        self.assertEqual(statuses['adt_structure'], 'READY')
         self.assertEqual(statuses['xnu_handoff'], 'BLOCKED')
 
     def test_empty_input_still_cannot_authorize_handoff(self):
@@ -238,7 +239,9 @@ class PreparationTests(unittest.TestCase):
             self.assertFalse(result['hardware_qualified'])
             self.assertFalse(result['readiness']['jump_authorized'])
             self.assertEqual(result['readiness']['status'], 'BLOCKED')
-            self.assertEqual(len(result['readiness']['conditions']), len(result['blockers']) + 1)
+            ready = {item['id'] for item in result['readiness']['conditions'] if item['status'] == 'READY'}
+            self.assertIn('adt_structure', ready)
+            self.assertNotIn('xnu_handoff', ready)
             for key in ('apple_adt', 'memory', 'lk'): self.assertFalse(result[key]['qualified'])
             self.assertTrue((Path(tmp) / 'cannong.candidate.adt').exists())
             cfg['handoff_enabled'] = True
