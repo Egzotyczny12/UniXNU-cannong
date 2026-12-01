@@ -1,0 +1,6 @@
+[[source]]
+name = "libpthread"
+kind = "refer"
+git = "https://github.com/apple-oss-distributions/libpthread.git"
+ref = "libpthread-486.100.11"
+commit = "cf9e1c7e611440e511af230905be2cfefc5c6121"
