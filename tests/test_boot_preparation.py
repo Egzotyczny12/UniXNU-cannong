@@ -36,6 +36,24 @@ def memory_check(plan, evidence=EVIDENCE):
                                 shim_size=0x14000, payload_size=14764592)
 
 
+class ReadinessMatrixTests(unittest.TestCase):
+    def test_every_blocker_is_reported_and_handoff_always_blocked(self):
+        matrix = boot.readiness_matrix(['lk.entry', 'memory.ram', 'lk.entry'])
+        self.assertEqual(matrix['status'], 'BLOCKED')
+        self.assertFalse(matrix['jump_authorized'])
+        statuses = {item['id']: item['status'] for item in matrix['conditions']}
+        self.assertEqual(statuses['lk.entry'], 'BLOCKED')
+        self.assertEqual(statuses['memory.ram'], 'BLOCKED')
+        self.assertEqual(statuses['xnu_handoff'], 'BLOCKED')
+
+    def test_empty_input_still_cannot_authorize_handoff(self):
+        matrix = boot.readiness_matrix([])
+        self.assertFalse(matrix['jump_authorized'])
+        self.assertEqual(matrix['conditions'], [{
+            'id': 'xnu_handoff', 'status': 'BLOCKED',
+            'reason': 'handoff is disabled in loader configuration and this tool has no enable path'}])
+
+
 class RecoveryEvidenceTests(unittest.TestCase):
     def test_android_snapshot_is_separate_from_lk_entry(self):
         hw = EVIDENCE['hardware']
@@ -218,6 +236,9 @@ class PreparationTests(unittest.TestCase):
             result = boot.prepare(ROOT, cfg, Path(tmp))
             self.assertFalse(result['handoff_enabled'])
             self.assertFalse(result['hardware_qualified'])
+            self.assertFalse(result['readiness']['jump_authorized'])
+            self.assertEqual(result['readiness']['status'], 'BLOCKED')
+            self.assertEqual(len(result['readiness']['conditions']), len(result['blockers']) + 1)
             for key in ('apple_adt', 'memory', 'lk'): self.assertFalse(result[key]['qualified'])
             self.assertTrue((Path(tmp) / 'cannong.candidate.adt').exists())
             cfg['handoff_enabled'] = True

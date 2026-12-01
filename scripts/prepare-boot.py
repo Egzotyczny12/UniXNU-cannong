@@ -64,7 +64,8 @@ def main():
     result = prepare(ROOT, config, out, kernel_info=kernel, shim_info=shim,
                      active_fdt=args.active_fdt, shim_image=image)
     print(json.dumps(dict(preparation_valid=True, hardware_qualified=False, handoff_enabled=False,
-                         blockers=len(result['blockers']), report=str(out / 'preparation-report.json')), indent=2))
+                         readiness=result['readiness'], blockers=len(result['blockers']),
+                         report=str(out / 'preparation-report.json')), indent=2))
     if args.require_qualified:
         print('Handoff remains disabled. Missing qualifications:\n' + '\n'.join(result['blockers']), file=sys.stderr)
         return 2

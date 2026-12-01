@@ -463,6 +463,18 @@ def validate_lk(contract, plan, *, image=None, payload_size=None):
     return dict(structure_valid=True, qualified=False, image_header_checked=image is not None, blockers=sorted(set(blockers)))
 
 
+def readiness_matrix(blockers):
+    """Explain every gate while keeping execution independently hard-disabled."""
+    conditions = [{'id': name, 'status': 'BLOCKED', 'reason': name}
+                  for name in sorted(set(blockers))]
+    conditions.append({
+        'id': 'xnu_handoff',
+        'status': 'BLOCKED',
+        'reason': 'handoff is disabled in loader configuration and this tool has no enable path',
+    })
+    return dict(status='BLOCKED', jump_authorized=False, conditions=conditions)
+
+
 def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, active_fdt=None, shim_image=None):
     paths = loader_config['preparation']
     evidence = json.loads(bounded(root, paths['evidence']).read_text())
@@ -486,6 +498,7 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
                      payload_size=kernel_info.get('payload_bytes') if kernel_info else None)
     blockers = sorted(set(adt['blockers'] + memory['blockers'] + lk['blockers']))
     package = adt_data_package(evidence, adt, memory, lk)
+    readiness = readiness_matrix(blockers)
     report = dict(schema_version=1, mode='offline-preparation-only', hardware_qualified=False,
                   handoff_enabled=False, boot_verified=False, active_fdt_checked=active_fdt is not None,
                   inputs=dict(native_sha256=kernel_info.get('native_sha256') if kernel_info else None,
@@ -494,7 +507,8 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
                               active_fdt_sha256=evidence['active_fdt_sha256']),
                   evidence_sha256=digest(bounded(root, paths['evidence']).read_bytes()),
                   apple_adt=adt, memory=memory, lk=lk, adt_data_package=package,
-                  mapple_container=kernel_info.get('mapple_container') if kernel_info else None, blockers=blockers,
+                  mapple_container=kernel_info.get('mapple_container') if kernel_info else None,
+                  readiness=readiness, blockers=blockers,
                   boot_args_abi=dict(revision=2, version=2, bytes=BOOT_ARGS.size,
                                      virtBase_offset=8, physBase_offset=16, deviceTreeP_offset=96,
                                      deviceTreeP_kind='virtual', entry_x0_kind='physical-boot-args',
