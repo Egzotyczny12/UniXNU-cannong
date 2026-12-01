@@ -12,6 +12,12 @@ on:
         required: true
         default: "26.6"
 
+      mapple_loader:
+        description: Verify the headless cannong Mapple integration (no boot image)
+        type: boolean
+        required: true
+        default: true
+
 permissions:
   contents: read
 
@@ -39,6 +45,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: device
+          submodules: true
           persist-credentials: false
 
       - name: Preserve patch version in deployment ABI audit
@@ -74,6 +81,20 @@ jobs:
 
       - name: Install host tools
         run: brew install llvm lld mtools dtc unifdef
+
+      - name: Verify the pinned cannong Mapple shim
+        if: inputs.mapple_loader
+        working-directory: device
+        env:
+          LLD: /opt/homebrew/opt/lld/bin/ld.lld
+          PYTHONDONTWRITEBYTECODE: "1"
+          TMPDIR: ${{ github.workspace }}/device/out/tmp
+        run: |
+          mkdir -p out/tmp out/mapple
+          python3 -m unittest discover -s tests -p 'test_mapple_loader.py' -v
+          clang -O2 -Wall -Wextra external/mapple_loader/shim/identity_test.c external/mapple_loader/shim/identity.c -o out/mapple/identity-test
+          out/mapple/identity-test
+          python3 scripts/mapple-loader.py
 
       - name: Compile the cannong hardware DTS
         run: >-
@@ -139,8 +160,33 @@ jobs:
           done
           exit 1
 
+      - name: Bind Mapple staging payload to the native XNU
+        if: inputs.mapple_loader
+        working-directory: device
+        env:
+          LLD: /opt/homebrew/opt/lld/bin/ld.lld
+          PYTHONDONTWRITEBYTECODE: "1"
+          TMPDIR: ${{ github.workspace }}/device/out/tmp
+        run: >-
+          python3 scripts/mapple-loader.py
+          --unixnu-root "$GITHUB_WORKSPACE/UniXNU"
+
+      - name: Preserve native kernel and Mapple integration evidence
+        if: inputs.mapple_loader
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cannong-native-xnu-mapple-${{ github.sha }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            UniXNU/out/cannong/ios-16.7.16-20H392/cannong/kernel/kernel.macho
+            UniXNU/out/cannong/ios-16.7.16-20H392/cannong/kernel/kernel.json
+            device/out/mapple/integration-report.json
+            device/out/mapple/cannong-shim.elf
+            device/out/mapple/cannong-shim.diagnostic-only
+
       - name: Report scope
         if: always()
         run: |
-          echo "This workflow builds the XNU kernel only. It does not build UEFI or a boot image." >> "$GITHUB_STEP_SUMMARY"
+          echo "Native XNU and optional headless Mapple integration only. Handoff is gated. No UEFI, boot image or device execution." >> "$GITHUB_STEP_SUMMARY"
 

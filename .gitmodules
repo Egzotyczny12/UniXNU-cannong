@@ -1,0 +1,3 @@
+[submodule "external/mapple_loader"]
+	path = external/mapple_loader
+	url = https://github.com/open-mapple/mapple_loader.git

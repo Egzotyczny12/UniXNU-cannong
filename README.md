@@ -47,6 +47,24 @@ The macOS workflow builds **only the XNU kernel** after these inputs exist. It
 does not build firmware or a boot image. UEFI, the firmware/device-tree
 handoff, and a verified recovery-safe boot method remain open work.
 
+## Mapple loader integration boundary
+
+The upstream `open-mapple/mapple_loader` is pinned as the
+`external/mapple_loader` submodule at `c716e66bb5f742caed897a6b8751cd95e1b1fb00`.
+The headless MT6853 integration builds the common `shim/loader.c` with a
+4-KiB allocation granule and disabled video, not the MT6781 SoC/dual-boot
+loader. No MT6781 hardware addresses, UFS, touch, menu or userdata code is
+compiled. See [the integration contract](loader/mapple/README.md).
+
+Actions verifies the shim and binds a staging `MAPPLEPL` payload to the fresh
+native `kernel.macho`, checks entry/segments and the native SHA-256 record,
+and preserves the kernel, shim and report as a short-lived Actions artifact.
+Generated binaries and local evidence remain untracked. No Android boot image
+or firmware is packaged. The payload has no physical placement or Apple ADT:
+these are unqualified, not inferred from the 4-GiB recovery map. The shim's
+handoff gate stays zero and the loader rejects the incomplete staging header.
+This verifies source/format integration only, not a bootable MT6853 loader.
+
 ## Next bring-up checkpoints
 
 1. Build the native kernel on the `macos-26` Actions runner and review its logs.

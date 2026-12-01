@@ -1,0 +1,62 @@
+# Cannong kernel-only Mapple integration
+
+Source: `open-mapple/mapple_loader`, submodule `external/mapple_loader`, pinned
+at `c716e66bb5f742caed897a6b8751cd95e1b1fb00`. Upstream MIT licence and notices
+remain in the submodule. The SplitBoot menu is not built.
+
+## Build and input contract
+
+```sh
+git submodule update --init external/mapple_loader
+python3 -m unittest discover -s tests -p 'test_mapple_loader.py' -v
+python3 scripts/mapple-loader.py
+# Bind the fresh output of ./unixnu build kernel --skip-prelink:
+python3 scripts/mapple-loader.py --unixnu-root ../UniXNU
+```
+
+Needs Python 3.11+, Clang with `aarch64-none-elf` and `ld.lld` (or `LLD=/path/to/ld.lld`).
+The build checks the pinned, clean upstream source, copies only the needed
+shim files into ignored `out/mapple/work`, verifies/applies the device patch,
+and compiles `start.S`, `loader.c`, `fdt.c`, `identity.c` and `cannong.c`.
+The input submodule stays unmodified. ARM64 ELF link/undefined-symbol checks,
+C absolute-relocation checks and the Linux arm64 Image header are audited.
+
+`loader.toml` identifies MT6853, XNU 8796.141.3 / Darwin 22.6.0 / 20H392 and
+4-KiB pages. Memory base/size are labelled recovery evidence; physical load
+base, memory window and ADT remain unset. Hardware values continue to come
+from the cannong recovery FDT / local MT6853 sources, never MT6781 defaults.
+
+The native input must match its `kernel.json` SHA-256 and `native-only` mode.
+The packer validates plain ARM64 MH_EXECUTE, command/segment/file bounds,
+LC_UNIXTHREAD entry inside file-backed executable memory, and the Darwin
+banner. It serializes the common shim's exact MAPPLEPL v1 layout (0x2a8-byte
+header, 32-byte segment records) and checks every segment byte after packing.
+The native file is unchanged; chained-fixup presence is reported, not silently
+resolved or declared bootable.
+
+## Deliberate stop at integration
+
+`out/mapple/kernel.mapple-staging` connects the real native kernel's virtual
+layout/data to the upstream payload format. It is **not a boot ramdisk**:
+physical base, memory size and ADT size are zero. The patched loader rejects
+these values before copying kernel memory. No placeholder Apple ADT is made.
+
+`cannong-shim.elf` and `cannong-shim.diagnostic-only` are build-verification
+outputs. No boot.img, Android chain, firmware package or flashing command is
+produced. The entry checks EL1 and disabled MMU/caches before EL1 setup;
+that is a required contract, not an observation of LK on this phone.
+`cannong_handoff_ready` remains zero with no enabling code path. Diagnostics
+go only into the shim's own BSS buffer; no framebuffer, UART, watchdog,
+pstore, storage, user data or MMIO implementation is claimed.
+
+Before enabling an actual jump, separately qualify LK load/entry and recovery,
+a contiguous RAM window excluding all fixed/dynamic reservations, loader/FDT/
+initrd overlap rules, the XNU Apple ADT/platform/timebase contract, watchdog,
+cache transition and any native chained fixups. These are future stages.
+The recovery FDT and `docs/memory-map.md` supply evidence, not an allocator.
+
+`kernel-build.yml` runs host checks early, builds XNU, then performs the
+real-kernel binding. Its 7-day artifact contains the unchanged native kernel,
+its record, the small shim and the integration report. The generated staging
+payload is checked on the runner but omitted from that artifact to avoid
+storing the kernel twice. Binaries are never committed. No phone is accessed.

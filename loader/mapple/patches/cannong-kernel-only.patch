@@ -1,0 +1,103 @@
+diff --git a/console.h b/console.h
+--- a/console.h
++++ b/console.h
+@@ -1,7 +1,13 @@
+ #pragma once
+ #include <stdint.h>
+ 
+-#if defined(SPACED)
++#if defined(CANNONG_SHIM)
++/* Headless kernel-only port: no inherited MT6781/QCOM framebuffer MMIO. */
++#define FB_BASE 0UL
++#define FB_W 0
++#define FB_H 0
++#define FB_STRIDE 0
++#elif defined(SPACED)
+ #define FB_BASE		0x771b0000UL	/* LK atag,videolfb fb_base, the first of its three buffers */
+ #define FB_W		1080
+ #define FB_H		2412
+diff --git a/loader.c b/loader.c
+--- a/loader.c
++++ b/loader.c
+@@ -19,7 +19,12 @@
+ 
+ #define BOOT_LINE_LENGTH	608
+ #define MAPPLE_PAYLOAD_LINE_OFF	0x1000	/* in the boot_args page, after struct boot_args */
+-#define PAGE_16K		0x4000UL
++#ifdef CANNONG_SHIM
++/* UniXNU native ARM64 kernel: 4 KiB pages, not Mapple's MT6781 16 KiB build. */
++#define PAGE_16K 0x1000UL
++#else
++#define PAGE_16K 0x4000UL
++#endif
+ 
+ #ifdef MT6781_SHIM
+ /* mp_mem4g (1 unless mp_mem4g=0): XNU's RAM starts at DRAM's start instead of the payload's phys_base, minus the holes
+@@ -123,11 +128,22 @@
+ 		return "no initrd in /chosen";
+ 	con_hex2("INITRD", "lo=", rd_start, "hi=", rd_end);
+ 
++#ifdef CANNONG_SHIM
++	/* The host packer emits a non-runnable staging payload until ADT and RAM
++	 * placement are reviewed. Never turn its unset fields into writes at PA 0. */
++	if (rd_end <= rd_start || rd_end - rd_start < sizeof(struct payload))
++		return "truncated payload";
++#endif
+ 	const struct payload *p = (const struct payload *)rd_start;
+ 	if (!magic_ok(p->magic))
+ 		return "no MAPPLEPL payload";
+ 	if (p->version != 1 || (p->adt_off & 7) || (rd_start & 7))
+ 		return "bad payload header";
++
++#ifdef CANNONG_SHIM
++	if (!p->phys_base || !p->mem_size || !p->adt_size)
++		return "cannong staging payload: ADT and placement not qualified";
++#endif
+ 
+ 	uint64_t pa_of_va_base;		/* pa = va + this */
+ 	con_hex2("PHYS", "base=", p->phys_base, "size=", p->mem_size);
+@@ -211,12 +227,14 @@
+ 	ba->physBase = phys_base;
+ 	ba->memSize = mem_size;
+ 	ba->topOfKernelData = top;
++#ifndef CANNONG_SHIM
+ 	ba->Video.v_baseAddr = FB_BASE;
+ 	ba->Video.v_display = 1;
+ 	ba->Video.v_rowBytes = FB_STRIDE;
+ 	ba->Video.v_width = FB_W;
+ 	ba->Video.v_height = FB_H;
+ 	ba->Video.v_depth = 32;
++#endif
+ 	ba->deviceTreeP = adt_pa - pa_of_va_base;	/* xnu reads it with the MMU on: a VA */
+ 	ba->deviceTreeLength = (uint32_t)p->adt_size;
+ #ifdef MT6781_SHIM
+diff --git a/start.S b/start.S
+--- a/start.S
++++ b/start.S
+@@ -19,6 +19,16 @@
+ 	.text
+ 	.globl _start
+ _start:
++#ifdef CANNONG_SHIM
++	/* LK entry contract is unqualified. Refuse other states before EL1 setup. */
++	mrs x9, CurrentEL
++	cmp x9, #4
++	b.ne cannong_entry_park
++	mrs x9, sctlr_el1
++	mov x10, #0x1005
++	tst x9, x10
++	b.ne cannong_entry_park
++#endif
+ 	msr	daifset, #0xf
+ 	mov	x19, x0			/* DTB pointer from ABL */
+ 	msr	spsel, #1
+@@ -126,3 +136,9 @@
+ 	add	sp, sp, #(30 * 8)
+ 	ldp	x29, x30, [sp], #16
+ 	eret
++
++#ifdef CANNONG_SHIM
++cannong_entry_park:
++	wfe
++	b cannong_entry_park
++#endif

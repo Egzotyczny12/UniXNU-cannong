@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Build the pinned headless shim and bind a native XNU to its staging format.
+
+No boot image, physical allocation, ADT fabrication or device access is performed.
+All generated files stay under out/. A staging payload is NOT a boot ramdisk.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / 'loader/mapple/loader.toml'
+SOURCES = ('start.S', 'loader.c', 'fdt.c', 'identity.c', 'console.h', 'fdt.h',
+           'loader.h', 'identity.h', 'shim.ld')
+HEADER = struct.Struct('<8sII7Q608s')
+SEGMENT = struct.Struct('<4Q')
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def run(command, **kwargs):
+    subprocess.run([str(x) for x in command], check=True, **kwargs)
+
+
+def align(n, page=8):
+    return (n + page - 1) & ~(page - 1)
+
+
+def kernel_segments(data):
+    if len(data) < 32:
+        raise ValueError('truncated Mach-O')
+    magic, cpu, subtype, kind, ncmds, size, _, _ = struct.unpack_from('<8I', data)
+    if (magic, cpu, kind) != (0xfeedfacf, 0x100000c, 2) or subtype & 0xffffff == 2:
+        raise ValueError('expected plain ARM64 MH_EXECUTE, not arm64e/fileset')
+    end = 32 + size
+    if end > len(data) or ncmds > 4096:
+        raise ValueError('invalid load-command bounds')
+    at, segments, entry, chained_fixups = 32, [], None, False
+    for _ in range(ncmds):
+        if at + 8 > end:
+            raise ValueError('truncated load command')
+        cmd, length = struct.unpack_from('<II', data, at)
+        if length < 8 or length & 7 or at + length > end:
+            raise ValueError('invalid load-command size')
+        if cmd == 0x19:
+            if length < 72:
+                raise ValueError('short LC_SEGMENT_64')
+            name, va, vs, off, fs, _, prot = struct.unpack_from('<16s4Q2I', data, at + 8)
+            name = name.rstrip(b'\0').decode('ascii')
+            if fs > vs or off + fs > len(data) or va + vs >= 1 << 64:
+                raise ValueError('invalid Mach-O segment range')
+            if vs and name != '__PAGEZERO':
+                if va < 0xffff000000000000 or va & 4095:
+                    raise ValueError('unexpected kernel virtual range/page alignment')
+                segments.append(dict(name=name, vmaddr=va, vmsize=vs,
+                                     fileoff=off, filesize=fs, protection=prot))
+        elif cmd == 5:
+            if length < 288 or struct.unpack_from('<2I', data, at + 8) != (6, 68):
+                raise ValueError('expected ARM_THREAD_STATE64 entry')
+            if entry is not None:
+                raise ValueError('duplicate thread entry')
+            entry = struct.unpack_from('<Q', data, at + 272)[0]
+        elif cmd == 0x80000034:
+            chained_fixups = True
+        at += length
+    if at != end or not segments or len(segments) > 64:
+        raise ValueError('invalid segment/load-command count')
+    segments.sort(key=lambda s: s['vmaddr'])
+    if any(a['vmaddr'] + a['vmsize'] > b['vmaddr'] for a, b in zip(segments, segments[1:])):
+        raise ValueError('overlapping kernel segments')
+    if entry is None or not any(s['protection'] & 4 and
+                               s['vmaddr'] <= entry < s['vmaddr'] + s['filesize'] for s in segments):
+        raise ValueError('entry is not inside file-backed executable memory')
+    return segments, entry, chained_fixups
+
+
+def stage(data, cmdline):
+    segments, entry, fixups = kernel_segments(data)
+    line = cmdline.encode('ascii')
+    if len(line) >= 608 or b'\0' in line:
+        raise ValueError('invalid command line')
+    output = bytearray(HEADER.size + SEGMENT.size * len(segments))
+    for i, s in enumerate(segments):
+        at = align(len(output))
+        output.extend(b'\0' * (at - len(output)))
+        SEGMENT.pack_into(output, HEADER.size + i * SEGMENT.size,
+                          s['vmaddr'], s['vmsize'], at, s['filesize'])
+        output.extend(data[s['fileoff']:s['fileoff'] + s['filesize']])
+    adt_off = align(len(output))
+    output.extend(b'\0' * (adt_off - len(output)))
+    HEADER.pack_into(output, 0, b'MAPPLEPL', 1, len(segments), segments[0]['vmaddr'],
+                     entry, adt_off, 0, align(max(s['vmaddr'] + s['vmsize'] for s in segments), 4096),
+                     0, 0, line)
+    # Verify the serialized contract, not just the input parser.
+    for i, s in enumerate(segments):
+        va, vs, off, fs = SEGMENT.unpack_from(output, HEADER.size + i * SEGMENT.size)
+        if (va, vs, fs) != (s['vmaddr'], s['vmsize'], s['filesize']) or \
+                output[off:off + fs] != data[s['fileoff']:s['fileoff'] + fs]:
+            raise ValueError('payload segment round trip failed')
+    return bytes(output), dict(segments=segments, entry_va=hex(entry),
+                              chained_fixups_present=fixups,
+                              chained_fixups_resolved=False)
+
+
+def elf_audit(path, *, allow_header_absolute=False):
+    data = path.read_bytes()
+    if data[:6] != b'\x7fELF\x02\x01' or struct.unpack_from('<H', data, 18)[0] != 183:
+        raise ValueError(f'{path.name}: not little-endian AArch64 ELF64')
+    off = struct.unpack_from('<Q', data, 40)[0]
+    stride, count = struct.unpack_from('<HH', data, 58)
+    sections = [struct.unpack_from('<II4Q2I2Q', data, off + i * stride) for i in range(count)]
+    symbols = set()
+    for section in sections:
+        _, kind, _, _, offset, size, link, _, _, entsize = section
+        if kind == 4:
+            for at in range(offset, offset + size, entsize):
+                info = struct.unpack_from('<Q', data, at + 8)[0]
+                if info & 0xffffffff == 257 and not allow_header_absolute:
+                    raise ValueError(f'{path.name}: absolute C relocation requires a load address')
+        if kind == 2:
+            strings_section = sections[link]
+            strings = data[strings_section[4]:strings_section[4] + strings_section[5]]
+            for at in range(offset, offset + size, entsize):
+                name, _, _, index, _, _ = struct.unpack_from('<IBBHQQ', data, at)
+                label = strings[name:strings.find(b'\0', name)].decode()
+                if label and index:
+                    symbols.add(label)
+                elif label and struct.unpack_from('<H', data, 16)[0] == 2:
+                    raise ValueError(f'{path.name}: unresolved symbol {label}')
+    return symbols
+
+
+def build(out, config):
+    upstream = ROOT / 'external/mapple_loader'
+    revision = subprocess.check_output(['git', '-C', upstream, 'rev-parse', 'HEAD'], text=True).strip()
+    if revision != config['upstream_revision']:
+        raise ValueError('mapple_loader revision does not match loader.toml')
+    if subprocess.check_output(['git', '-C', upstream, 'status', '--porcelain'], text=True).strip():
+        raise ValueError('upstream mapple_loader must stay immutable')
+    work = out / 'work'
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    for name in SOURCES:
+        shutil.copyfile(upstream / 'shim' / name, work / name)
+    shutil.copyfile(ROOT / 'loader/mapple/cannong.c', work / 'cannong.c')
+    run(['git', 'init', '-q', work])
+    patch = ROOT / 'loader/mapple/patches/cannong-kernel-only.patch'
+    run(['git', '-C', work, 'apply', '--check', patch])
+    run(['git', '-C', work, 'apply', patch])
+    run(['git', '-C', work, 'apply', '--reverse', '--check', patch])
+    cc = os.environ.get('CC', 'clang')
+    lld = os.environ.get('LLD', 'ld.lld')
+    flags = ['--target=aarch64-none-elf', '-O2', '-ffreestanding', '-nostdlib',
+             '-fno-builtin', '-fno-pic', '-mgeneral-regs-only', '-mstrict-align',
+             '-fno-stack-protector', '-Wall', '-Wextra', '-Werror', '-DCANNONG_SHIM=1']
+    objects = []
+    for name in ('start.S', 'cannong.c', 'loader.c', 'fdt.c', 'identity.c'):
+        obj = work / (Path(name).stem + '.o')
+        run([cc, *flags, '-c', work / name, '-o', obj])
+        elf_audit(obj, allow_header_absolute=name == 'start.S')
+        objects.append(obj)
+    elf = out / 'cannong-shim.elf'
+    run([lld, '-T', work / 'shim.ld', '--build-id=none', '-N', *objects, '-o', elf])
+    symbols = elf_audit(elf)
+    if not {'loader_boot', 'shim_main', 'cannong_handoff_ready', '_head'} <= symbols:
+        raise ValueError('real loader or handoff gate missing from ELF')
+    image = out / 'cannong-shim.diagnostic-only'
+    run([lld, '-T', work / 'shim.ld', '--build-id=none', '-N', *objects, '--oformat=binary', '-o', image])
+    data = image.read_bytes()
+    size = struct.unpack_from('<Q', data, 16)[0]
+    if data[56:60] != b'ARM\x64' or not len(data) <= size <= 16 * 1024 * 1024:
+        raise ValueError('invalid arm64 Image header/size')
+    with image.open('r+b') as stream:
+        stream.truncate(size)
+    return dict(upstream_revision=revision, elf_sha256=sha(elf.read_bytes()),
+                image_sha256=sha(image.read_bytes()), image_bytes=size,
+                linked_upstream_loader=True, unresolved_elf_symbols=False,
+                absolute_c_relocations=False, handoff_enabled=False,
+                compiled_sources=['start.S', 'cannong.c', 'loader.c', 'fdt.c', 'identity.c'])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument('--kernel', type=Path, help='fresh native kernel.macho from this CI job')
+    inputs.add_argument('--unixnu-root', type=Path, help='UniXNU build checkout; use the configured native kernel path')
+    parser.add_argument('--out', type=Path, default=ROOT / 'out/mapple')
+    args = parser.parse_args()
+    out = args.out.resolve()
+    if not out.is_relative_to(ROOT / 'out'):
+        raise ValueError('output must stay inside this repository out/')
+    config = tomllib.loads(CONFIG.read_text())
+    if config['handoff_enabled'] or any(config[k] for k in ('physical_base', 'memory_size', 'adt_size')):
+        raise ValueError('runtime handoff is outside this integration stage')
+    out.mkdir(parents=True, exist_ok=True)
+    report = dict(board=config['name'], soc=config['soc'], os_profile=config['os_profile'],
+                  xnu_version=config['xnu_version'], page_size=config['page_size'],
+                  device_revision=subprocess.check_output(['git', '-C', ROOT, 'rev-parse', 'HEAD'], text=True).strip(),
+                  github_run_id=os.environ.get('GITHUB_RUN_ID'),
+                  boot_verified=False, boot_image_created=False,
+                  open_requirements=['LK entry/load contract and recovery procedure',
+                                     'qualified non-overlapping RAM window including dynamic reservations',
+                                     'XNU Apple ADT and MT6853 platform/timer handoff',
+                                     'watchdog/diagnostics and any kernel chained-fixup resolution'])
+    report['shim'] = build(out, config)
+    kernel_input = args.kernel or (args.unixnu_root / config['kernel_relative_path'] if args.unixnu_root else None)
+    if kernel_input:
+        kernel = kernel_input.resolve()
+        if not kernel.is_relative_to(ROOT.parent):
+            raise ValueError('kernel input must stay inside the workspace')
+        data = kernel.read_bytes()
+        record = json.loads(kernel.with_suffix('.json').read_text())
+        if record.get('mode') != 'native-only' or record.get('format') != 'MH_EXECUTE' or \
+                record.get('candidate_sha256') != sha(data) or record.get('native_sha256') != sha(data) or \
+                record.get('prelink_skipped') is not True or record.get('kernelcache_kexts_added') is not False:
+            raise ValueError('kernel does not match the native-only build record')
+        if f"Kernel Version {config['darwin']}:".encode() not in data:
+            raise ValueError('kernel Darwin banner does not match this profile')
+        payload, info = stage(data, config['cmdline'])
+        (out / 'kernel.mapple-staging').write_bytes(payload)
+        report['kernel'] = dict(info, native_sha256=sha(data),
+                                native_record_sha256=sha(kernel.with_suffix('.json').read_bytes()),
+                                payload_sha256=sha(payload),
+                                payload_bytes=len(payload), payload_magic='MAPPLEPL',
+                                payload_version=1, runnable=False,
+                                physical_base=None, memory_size=None, apple_adt=None)
+    (out / 'integration-report.json').write_text(json.dumps(report, indent=2) + '\n')
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == '__main__':
+    main()
