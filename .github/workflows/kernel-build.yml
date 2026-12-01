@@ -123,9 +123,9 @@ jobs:
             fi
           done
           TREE_DIR="$GITHUB_WORKSPACE/UniXNU/out/cannong/ios-16.7.16-20H392/cannong/tree"
-          for log in "$TREE_DIR"/build/mockfs-fixture/*.log; do
+          for log in "$TREE_DIR"/build/*/*.log; do
             if test -f "$log" && grep -q -E ':[0-9]+:[0-9]+: (fatal )?error:' "$log"; then
-              echo "::group::MockFS compiler error from $log"
+              echo "::group::Source compiler error from $log"
               grep -n -C 7 -E ':[0-9]+:[0-9]+: (fatal )?error:' "$log" | tail -n 100 || true
               echo "::endgroup::"
             fi
