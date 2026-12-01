@@ -36,6 +36,22 @@ def memory_check(plan, evidence=EVIDENCE):
                                 shim_size=0x14000, payload_size=14764592)
 
 
+class RecoveryEvidenceTests(unittest.TestCase):
+    def test_android_snapshot_is_separate_from_lk_entry(self):
+        hw = EVIDENCE['hardware']
+        self.assertEqual(hw['recovery_initrd'], dict(start=0x47c80000, end_exclusive=0x495dcfe2, property_bytes=4))
+        self.assertEqual(config('lk-contract.toml')['observed'], {})
+        self.assertEqual(hw['cpu_map']['cluster1/core0'], 0x600)
+        self.assertEqual(len(hw['recovery_mblocks']), 31)
+        self.assertEqual(hw['recovery_mblocks']['logo_db_addr_pa']['size'], 0x1000000)
+        self.assertEqual(hw['gic_redistributor_regions'], 1)
+        self.assertFalse(hw['gic_stride_declared'])
+
+    def test_reject_inconsistent_initrd_width(self):
+        with self.assertRaisesRegex(ValueError, 'widths'):
+            boot.recovery_initrd({'linux,initrd-start': bytes(4), 'linux,initrd-end': bytes(8)})
+
+
 class AdtTests(unittest.TestCase):
     def setUp(self):
         self.blob = boot.candidate_adt(EVIDENCE)

@@ -308,7 +308,152 @@
       10,
       4
     ],
-    "psci_method": "smc"
+    "psci_method": "smc",
+    "recovery_initrd": {
+      "start": 1204289536,
+      "end_exclusive": 1230884834,
+      "property_bytes": 4
+    },
+    "cpu_map": {
+      "cluster0/core0": 0,
+      "cluster0/core1": 256,
+      "cluster0/core2": 512,
+      "cluster0/core3": 768,
+      "cluster0/core4": 1024,
+      "cluster0/core5": 1280,
+      "cluster1/core0": 1536,
+      "cluster1/core1": 1792
+    },
+    "boot_cpuid_phys_header": 0,
+    "kaslr_seed_bytes": 8,
+    "gic_redistributor_regions": 1,
+    "gic_stride_declared": false,
+    "recovery_mblocks": {
+      "dramc-rk0": {
+        "base": 3221221376,
+        "size": 4096
+      },
+      "dramc-rk1": {
+        "base": 5368705024,
+        "size": 4096
+      },
+      "emi_mbist_buf": {
+        "base": 2147479552,
+        "size": 4096
+      },
+      "gz": {
+        "base": 2128609280,
+        "size": 16777216
+      },
+      "gz-log": {
+        "base": 2126512128,
+        "size": 266240
+      },
+      "log_store": {
+        "base": 2147217408,
+        "size": 262144
+      },
+      "atf-reserved": {
+        "base": 1289748480,
+        "size": 2097152
+      },
+      "atf-ramdump-reserved": {
+        "base": 3220635648,
+        "size": 524288
+      },
+      "atf-log-reserved": {
+        "base": 3219128320,
+        "size": 262144
+      },
+      "tee-secmem": {
+        "base": 2122317824,
+        "size": 4194304
+      },
+      "SSPM-reserved": {
+        "base": 2146107392,
+        "size": 1048576
+      },
+      "tee_log_reserved": {
+        "base": 3217031168,
+        "size": 131072
+      },
+      "tee_ree_reserved": {
+        "base": 2109734912,
+        "size": 12582912
+      },
+      "tee-reserved": {
+        "base": 1879048192,
+        "size": 62914560
+      },
+      "MCUPM-reserved": {
+        "base": 2127560704,
+        "size": 1048576
+      },
+      "PICACHU": {
+        "base": 1609564160,
+        "size": 524288
+      },
+      "aee_debug_kinfo": {
+        "base": 1291845632,
+        "size": 65536
+      },
+      "pstore": {
+        "base": 1291911168,
+        "size": 917504
+      },
+      "minirdump": {
+        "base": 1292828672,
+        "size": 65536
+      },
+      "pl-drambuf": {
+        "base": 1293942784,
+        "size": 1048576
+      },
+      "pl-boottag": {
+        "base": 1294991360,
+        "size": 1048576
+      },
+      "lk_heap_mblock": {
+        "base": 3112173568,
+        "size": 104857600
+      },
+      "lk_addr_mb": {
+        "base": 1279262720,
+        "size": 6291456
+      },
+      "scratch_addr_mb": {
+        "base": 1308622848,
+        "size": 268435456
+      },
+      "framebuffer": {
+        "base": 2078801920,
+        "size": 30932992
+      },
+      "logo_db_addr_pa": {
+        "base": 2062024704,
+        "size": 16777216
+      },
+      "tempfb_addr": {
+        "base": 2051670016,
+        "size": 10305536
+      },
+      "dtb_kernel_addr_mb": {
+        "base": 1271398400,
+        "size": 524288
+      },
+      "kernel_addr_mb": {
+        "base": 1074266112,
+        "size": 130023424
+      },
+      "ramdisk_addr_mb": {
+        "base": 1204289536,
+        "size": 67108864
+      },
+      "DPM-reserved": {
+        "base": 4293263360,
+        "size": 1638400
+      }
+    }
   },
   "system_ram_total_observed": 4135456768,
   "system_ram_individual_ranges_available": false,

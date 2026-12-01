@@ -81,3 +81,27 @@ boot stage performs the adjustment.
 The exact System RAM intervals and live LK/FDT/initrd placement still require
 recorded evidence. The checker rejects reservations and overlaps before any
 qualification; see [boot preparation](boot-preparation.md).
+
+### Recovery boot allocations
+
+The pinned FDT also retains a vendor table in `/memory/mblock_info`. Its
+31 named records include all 21 fixed reservations above. Names, bases and
+sizes agree individually with the standard big-endian `reg` properties.
+The evidence reader checks this for this exact capture. The additional ten
+records describe Android boot allocations. Their names and sizes are in
+`evidence.json` under `hardware.recovery_mblocks`. Selected values:
+
+| Recovery record | Base | Bytes |
+| --- | ---: | ---: |
+| lk_addr_mb | 0x4c400000 | 0x600000 |
+| lk_heap_mblock | 0xb9800000 | 0x6400000 |
+| dtb_kernel_addr_mb | 0x4bc80000 | 0x80000 |
+| kernel_addr_mb | 0x40080000 | 0x7c00000 |
+| ramdisk_addr_mb | 0x47c80000 | 0x4000000 |
+| logo_db_addr_pa | 0x7ae80000 | 0x1000000 |
+
+The logo allocation matches the first previously unexplained iomem gap exactly.
+Keep the gap excluded. Six other gaps still lack a complete attribution.
+The recovery allocation records establish neither their lifetime across a
+custom handoff nor ownership of a future XNU window. The standard dynamic
+reservation nodes still lack final bases.

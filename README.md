@@ -82,3 +82,8 @@ See [sources, constraints and the exact missing values](docs/boot-preparation.md
 3. Separately develop and validate MT6853 loader/UEFI integration before
    packaging or attempting any device boot.
 
+
+The offline evidence audit resolves the recovery CPU map, initrd properties,
+GIC tuple labels and 31 named recovery boot allocations. See
+[recovery memory](docs/memory-map.md) and [boot preparation](docs/boot-preparation.md)
+for provenance and the outstanding LK-entry measurements.

@@ -93,6 +93,36 @@ def ranges(raw, ac, sc):
                  size=int.from_bytes(raw[i + ac * 4:i + stride], 'big')) for i in range(0, len(raw), stride)]
 
 
+def recovery_initrd(chosen):
+    start = chosen['linux,initrd-start']
+    end = chosen['linux,initrd-end']
+    if len(start) not in (4, 8) or len(end) != len(start):
+        raise ValueError('inconsistent recovery initrd pointer widths')
+    first = int.from_bytes(start, 'big')
+    limit = int.from_bytes(end, 'big')
+    if limit <= first:
+        raise ValueError('empty or inverted recovery initrd')
+    return dict(start=first, end_exclusive=limit, property_bytes=len(start))
+
+
+def recovery_mblocks(raw, fixed):
+    """Decode only the record layout cross-checked in the pinned recovery FDT."""
+    if len(raw) != 22552 or struct.unpack_from('<III', raw, 3080) != (0x99999999, 2, 31):
+        raise ValueError('unexpected recovery mblock table')
+    records = {}
+    for offset in range(3096, 3096 + 31 * 152, 152):
+        base, size = struct.unpack_from('<QQ', raw, offset)
+        label = raw[offset + 20:offset + 148].split(b'\0', 1)[0].decode('ascii')
+        if not label or label in records or not size:
+            raise ValueError('invalid recovery mblock record')
+        records[label] = dict(base=base, size=size)
+    for region in fixed:
+        label = region['name'].rsplit('/', 1)[1].split('-', 2)[2]
+        if records.get(label) != dict(base=region['base'], size=region['size']):
+            raise ValueError('mblock disagrees with reserved-memory: ' + label)
+    return records
+
+
 def extract_fdt(blob):
     nodes, reserved_map = fdt_nodes(blob)
     root = nodes['/']
@@ -122,8 +152,21 @@ def extract_fdt(blob):
     gic_path, gic = gics[0]
     parent = nodes[gic_path.rsplit('/', 1)[0] or '/']
     timer = next(n for n in nodes.values() if b'arm,armv8-timer\0' in n.get('compatible', b''))
+    chosen = nodes['/chosen']
+    affinities = {n['phandle']: int.from_bytes(n['reg'], 'big') for p, n in nodes.items()
+                  if p.startswith('/cpus/') and n.get('device_type') == b'cpu\0'}
+    core_map = {p.removeprefix('/cpus/cpu-map/'): affinities[n['cpu']] for p, n in nodes.items()
+                if p.startswith('/cpus/cpu-map/') and 'cpu' in n}
+    if sorted(core_map.values()) != sorted(cpu['affinity'] for cpu in cpus):
+        raise ValueError('incomplete or duplicate recovery CPU map')
     return dict(model=root['model'].rstrip(b'\0').decode(),
                 compatible=root['compatible'].rstrip(b'\0').decode().split('\0'),
+                recovery_initrd=recovery_initrd(chosen), cpu_map=core_map,
+                recovery_mblocks=recovery_mblocks(nodes['/memory']['mblock_info'], fixed),
+                boot_cpuid_phys_header=struct.unpack_from('>I', blob, 28)[0],
+                kaslr_seed_bytes=len(chosen.get('kaslr-seed', b'')),
+                gic_redistributor_regions=int.from_bytes(gic['#redistributor-regions'], 'big'),
+                gic_stride_declared='redistributor-stride' in gic,
                 memory=memory, fixed_reservations=fixed, dynamic_reservations=dynamic,
                 header_reservations=reserved_map, cpus=cpus,
                 gic_reg=ranges(gic['reg'], scalar(parent, '#address-cells', ac), scalar(parent, '#size-cells', sc)),

@@ -38,7 +38,9 @@ The 2428-byte **candidate** has `/chosen/memory-map`, eight `/cpus/cpuN` nodes,
 `/arm-io/intc`, `/psci`, `/defaults` and `/options`. CPU reg values and PSCI are
 observed values. Its bus translation is explicitly a candidate derived only
 from the two GIC ranges consumed by ArmCpu; it is not a qualified SoC-wide
-bus map. The third GIC tuple is retained in evidence and requires review.
+bus map. The local MT6853 DTS labels the three matching tuples distributor,
+redistributor and INTPOL. The active FDT specifies one redistributor region
+and omits the stride. Per-core frame discovery and early XNU use remain open.
 
 Missing values are omitted, not filled with iPhone X identity or guessed
 clocks: the actual running CPU, `timebase-frequency`, runtime entropy and
@@ -102,6 +104,27 @@ page-rounded allocation end, but must contain the whole payload. Pointer
 values are checked against the memory plan. The recovery FDT proves none
 of these runtime register or placement values. Watchdog handling, diagnostics,
 cache transitions and a verified recovery-safe boot method remain open.
+
+## Additional offline evidence
+
+- The captured FDT header declares boot CPU ID 0. Resolving each cpu-map
+  phandle to its CPU reg gives cluster0 cores 0–5 (affinities 0x000–0x500 in
+  steps of 0x100) and cluster1 cores 0–1 (0x600, 0x700). Actual shim-entry
+  MPIDR and counter measurements are outstanding.
+- The two recovery chosen initrd properties are four bytes each and describe
+  [0x47c80000, 0x495dcfe2). Both local Lineage v2 image headers request the
+  same ramdisk base, but their ramdisk lengths (boot 0x19f5e9, recovery
+  0xe10a8e) differ from this capture. Their kernel address is 0x40080000.
+  These header fields and the [recovery allocations](memory-map.md) stay
+  outside the planned LK-to-shim register and placement observations.
+- Recovery has an eight-byte kaslr-seed property and declares MTK RNG nodes.
+  Only the length is recorded. Fresh entropy for XNU and a volatile CHRP
+  NVRAM proxy still need independent evidence.
+- Recovery declares a TOPRGU node and a no-map pstore range. The local
+  k6853v1_64_defconfig selects MTK watchdog and RAM pstore/console/pmsg.
+  Timeout, watchdog state at entry, actual crash-log retention and a tested
+  recovery procedure remain unknown. The reference build archive contains
+  a kernel, shim and build records only.
 
 ## Verification
 

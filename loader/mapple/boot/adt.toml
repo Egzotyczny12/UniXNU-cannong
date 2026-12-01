@@ -15,7 +15,7 @@ evidence = ""
 [reviews.gic_binding]
 verified = false
 evidence = ""
-# Two GIC ranges feed ArmCpu; the third FDT tuple and redistributor layout need review.
+# Two GIC ranges feed ArmCpu; MT6853 DTS identifies tuple 3 as INTPOL. Per-core redistributor layout remains open.
 [reviews.early_platform]
 verified = false
 evidence = ""
