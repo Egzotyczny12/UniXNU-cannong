@@ -18,3 +18,4 @@ clang-8796-guard-kpc-task-field.patch
 clang-8796-include-arm64-bootstrap-without-ppl.patch
 clang-8796-nonapple-arm64-tunables.patch
 clang-8796-guard-disabled-apple-kernel-features.patch
+source-pthread-bootstrap-486.patch
