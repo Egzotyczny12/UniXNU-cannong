@@ -34,10 +34,14 @@ header, 32-byte segment records) and checks every segment byte after packing.
 The native file is unchanged; chained-fixup presence is reported, not silently
 resolved or declared bootable.
 
-The host integration report also parses `LC_DYSYMTAB` relocation tables.
-Those records are not modified by MAPPLE; if present, their runtime semantics
-must be reviewed before any jump. A clean shim/kernel binding is not evidence
-that LK handoff or XNU entry works.
+The host integration report parses `LC_DYSYMTAB` relocation tables and the
+Mach-O link-time `__TEXT` address. For the pinned XNU startup code, canonical
+local 64-bit records need no update when the **runtime** slide is zero; XNU's
+static-kernel slide path uses non-empty `__thread_starts`, not that dysymtab
+table. The file's link-time VMA does not establish its runtime VA, so this
+report leaves slide unknown and keeps relocation review open. MAPPLE does not
+apply these records. A clean shim/kernel binding does not prove LK handoff or
+XNU entry.
 
 ## Deliberate stop at integration
 
@@ -53,6 +57,12 @@ that is a required contract, not an observation of LK on this phone.
 `cannong_handoff_ready` remains zero with no enabling code path. Diagnostics
 go only into the shim's own BSS buffer; no framebuffer, UART, watchdog,
 pstore, storage, user data or MMIO implementation is claimed.
+
+A first RAM-only shim check still needs a verified non-writing launch and
+recovery route, confirmed LK entry state and shim memory ownership, and an
+observable marker (qualified UART or documented RAM readback). The early
+`lk.img` startup stub does not establish the final Linux/XNU argument registers
+or EL/cache state. No hardware run is authorized by the offline build.
 
 Before enabling an actual jump, separately qualify LK load/entry and recovery,
 a contiguous RAM window excluding all fixed/dynamic reservations, loader/FDT/

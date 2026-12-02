@@ -194,9 +194,40 @@ The kernel from Actions artifact `46735861196` has SHA-256
 segments, no `LC_DYLD_CHAINED_FIXUPS`, and an `LC_DYSYMTAB` local relocation
 table with 58,200 records. All records have numeric type 0, 8-byte width,
 `pcrel=0`, and `extern=0`. `scripts/mapple-loader.py` inventories these records;
-the current loader does not apply them. Whether the static-VA/physical-base
-mapping makes application unnecessary is still unresolved, so this is now an
-explicit pre-entry review item rather than a claimed fixup requirement.
+the current loader does not apply them. In the pinned XNU 8796.141.3
+`osfmk/arm/arm_init.c`, `arm_slide_rebase_and_sign_image()` computes a static
+kernelcache slide from the **runtime address** of the Mach header minus
+`VM_KERNEL_LINK_ADDRESS`. For that path XNU calls `rebase_threaded_starts()`
+only when `__TEXT,__thread_starts` is non-empty; it does not use
+`LC_DYSYMTAB` as that slide-fixup list. Thus these canonical local records need
+no changes **if runtime slide is independently confirmed to be zero**. A
+Mach-O `__TEXT` VMA equal to the link address proves only the link-time delta,
+not the address at which the header will execute. MAPPLE preserves VMAs while
+placing bytes through a separate physical mapping, so the current report leaves
+`runtime_virtual_slide` unknown and the relocation review `REVIEW_REQUIRED`.
+The artifact has an empty `__thread_starts` section and no chained fixups; a
+nonzero slide remains unsupported and blocked. This resolves the conditional
+meaning of the 58,200 records, not the live placement contract.
+
+## LK entry stub and shim-only boundary
+
+The parser audits the instruction/literal sequence at raw `lk.img` offset
+`0x200` for the recorded stock image hash. It confirms an AArch32 ARM early
+stub, CP15 SCTLR read/modify/write (clear mask `0xb005`, set mask `0x2`), a
+copy window of `0x164cac` bytes to `0x4c400000`, then a branch to
+`0x4c400080` and BLX to the copied C entry. This is only the early startup
+stub: it does not establish the final LK-to-Linux/XNU transition, exception
+level, `x0`–`x3`, final MMU/cache state, watchdog/L2 sequence, or PSCI call.
+The nearby text `disable wdt, l2, cache, mmu` is not evidence that those
+operations execute at the final handoff.
+
+The shim can be built as an ELF, checks for EL1 with MMU/I-cache/D-cache off,
+then keeps `cannong_handoff_ready=0` and parks. Its current diagnostic buffer
+is only in shim BSS; it has no UART or externally readable marker. A shim-only
+RAM test therefore still needs a verified non-writing RAM launch/recovery
+method, confirmed LK entry state and placement/ownership, plus a safe way to
+observe a marker (for example a qualified UART path or documented RAM readback).
+No phone test or jump was performed; `jump_authorized` remains false.
 
 The offline workflow for commit `93c2691` passed, including shim build and
 kernel binding. Its report still has `hardware_qualified=false`,

@@ -177,7 +177,29 @@
       "entropy"
     ],
     "string_scan_is_execution_proof": false,
-    "note": "LK image is proprietary raw data; embedded FDT does not prove which runtime tree or register state LK passes"
+    "note": "LK image is proprietary raw data; embedded FDT does not prove which runtime tree or register state LK passes",
+    "static_entry_stub": {
+      "raw_stub_offset": "0x200",
+      "instruction_set": "AArch32 ARM, then BLX to Thumb C entry",
+      "initial_exception_level": null,
+      "final_exception_level": null,
+      "sctlr_el1_or_el2_state": null,
+      "sctlr_bits_cleared_mask": "0xb005",
+      "sctlr_bits_set_mask": "0x2",
+      "sctlr_target_register": "CP15 SCTLR; exact EL mapping is not proven",
+      "copy_source_raw_offset": "0x200",
+      "copy_target_pa": "0x4c400000",
+      "copy_size": "0x164cac",
+      "copy_end_exclusive": "0x4c564cac",
+      "post_copy_branch_pa": "0x4c400080",
+      "c_entry_raw_offset": "0x26790",
+      "c_entry_pa": "0x4c426590",
+      "final_linux_entry_confirmed": false,
+      "final_x0_x3": null,
+      "final_wdt_l2_cache_mmu_sequence_confirmed": false,
+      "final_psci_smc_confirmed": false,
+      "source_image_sha256": "dae42884f91962871e6d871872fdde0b729d1ca1595525e0b902dea49a14eb75"
+    }
   },
   "boot": {
     "header_version": 2,
@@ -215,10 +237,14 @@
     "entry_size": 78734,
     "embedded_fdt_sha256": "3a5e32ae450b0a9c1a4cc0f8713b53b6ed0643c77f90f9fad3323e02a1568ccf",
     "model": "CANNON",
-    "compatible": ["mediatek,MT6853"],
+    "compatible": [
+      "mediatek,MT6853"
+    ],
     "fragment_nodes": 361,
     "fragment_target_properties": 65,
-    "fragment_target_values": [4294967295],
+    "fragment_target_values": [
+      4294967295
+    ],
     "fragments_without_target": 296,
     "symbols_properties": 124,
     "fixups_properties": 62,

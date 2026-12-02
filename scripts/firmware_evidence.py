@@ -171,6 +171,53 @@ def parse_android_boot_v2(blob):
                 cmdline=blob[64:576].split(b'\0', 1)[0].decode('ascii', 'replace'), fdt=tree)
 
 
+def parse_lk_entry_stub(blob):
+    """Audit the fixed early AArch32 LK copy/entry stub, not its later handoff."""
+    if len(blob) < 0x330 or struct.unpack_from('<I', blob)[0] != 0x58881688:
+        raise ValueError('invalid/truncated cannong LK header/stub')
+    image_size, = struct.unpack_from('<I', blob, 4)
+    if image_size != 0x164cac:
+        raise ValueError('unrecognized LK early-stub copy size')
+    offsets = (0x200, 0x22c, 0x230, 0x234, 0x238, 0x23c,
+               0x258, 0x25c, 0x264, 0x26c, 0x310)
+    words = {offset: struct.unpack_from('<I', blob, offset)[0] for offset in offsets}
+    expected = {0x22c: 0xee110f10, 0x230: 0xe3c00a0b, 0x234: 0xe3c00005,
+                0x238: 0xe3800002, 0x23c: 0xee010f10, 0x258: 0xe4903004,
+                0x25c: 0xe4813004, 0x264: 0x1afffffb, 0x26c: 0xe12fff10}
+    if any(words[offset] != value for offset, value in expected.items()):
+        raise ValueError('LK early entry instruction sequence differs from audited image')
+    branch = words[0x200]
+    branch_target = 0x200 + 8 + ((branch & 0xffffff) << 2)
+    if branch >> 24 != 0xea or branch_target != 0x224:
+        raise ValueError('LK early branch does not target audited entry stub')
+    debug_word, copy_target, copy_end, post_copy_target = struct.unpack_from('<4I', blob, 0x270)
+    if (debug_word, copy_target, copy_end, post_copy_target) != \
+            (0x4c400020, 0x4c400000, 0x4c564cac, 0x4c400080):
+        raise ValueError('LK early stub literal values differ from audited image')
+    blx = words[0x310]
+    if blx >> 28 != 0xf or ((blx >> 25) & 7) != 5:
+        raise ValueError('LK early C-entry branch is not ARM BLX immediate')
+    imm = ((blx & 0xffffff) << 2) | (((blx >> 24) & 1) << 1)
+    if imm & (1 << 25):
+        imm -= 1 << 26
+    c_entry_raw = 0x310 + 8 + imm
+    copy_bytes = copy_end - copy_target
+    if copy_bytes != image_size or c_entry_raw < 0x200 or c_entry_raw >= 0x200 + copy_bytes:
+        raise ValueError('LK copy window does not contain its early C entry')
+    return dict(raw_stub_offset='0x200', instruction_set='AArch32 ARM, then BLX to Thumb C entry',
+                initial_exception_level=None, final_exception_level=None,
+                sctlr_el1_or_el2_state=None, sctlr_bits_cleared_mask='0xb005',
+                sctlr_bits_set_mask='0x2',
+                sctlr_target_register='CP15 SCTLR; exact EL mapping is not proven',
+                copy_source_raw_offset='0x200', copy_target_pa=hex(copy_target),
+                copy_size=hex(copy_bytes), copy_end_exclusive=hex(copy_end),
+                post_copy_branch_pa=hex(post_copy_target), c_entry_raw_offset=hex(c_entry_raw),
+                c_entry_pa=hex(copy_target + c_entry_raw - 0x200),
+                final_linux_entry_confirmed=False, final_x0_x3=None,
+                final_wdt_l2_cache_mmu_sequence_confirmed=False,
+                final_psci_smc_confirmed=False)
+
+
 def parse_dt_table(blob):
     if len(blob) < 32 or struct.unpack_from('>I', blob)[0] != DT_TABLE_MAGIC:
         raise ValueError('invalid Android DT table magic/header')
@@ -218,10 +265,13 @@ def inspect_images(images_dir):
     if not all(name in contents for name in ('lk.img', 'boot.img', 'dtbo.img', 'recovery.img')):
         raise ValueError('required boot-chain image missing')
     lk_fdts = find_fdts(contents['lk.img'])
+    lk_stub = parse_lk_entry_stub(contents['lk.img'])
+    lk_stub['source_image_sha256'] = files['lk.img']['sha256']
     boot = parse_android_boot_v2(contents['boot.img'])
     recovery = parse_android_boot_v2(contents['recovery.img'])
     dtbo = parse_dt_table(contents['dtbo.img'])
-    return dict(files=files, lk=dict(valid_fdt_candidates=lk_fdts), boot=boot,
+    return dict(files=files, lk=dict(valid_fdt_candidates=lk_fdts,
+                                    static_entry_stub=lk_stub), boot=boot,
                 recovery=recovery, dtbo=dtbo,
                 interpretation_limits=['LK FDT bytes do not prove active LK FDT or entry state',
                     'Android boot load addresses do not define custom XNU handoff ownership',
@@ -292,6 +342,18 @@ def validate_record(record):
     if record.get('lk', {}).get('entry_state_confirmed') is not False or \
             not record.get('remaining_blockers'):
         raise ValueError('static firmware evidence cannot claim LK entry qualification')
+    stub = record.get('lk', {}).get('static_entry_stub', {})
+    if (stub.get('source_image_sha256'), stub.get('instruction_set'),
+            stub.get('sctlr_bits_cleared_mask'), stub.get('sctlr_bits_set_mask'),
+            stub.get('copy_target_pa'), stub.get('copy_size'), stub.get('copy_end_exclusive'),
+            stub.get('post_copy_branch_pa'), stub.get('c_entry_raw_offset'), stub.get('c_entry_pa'),
+            stub.get('final_linux_entry_confirmed'), stub.get('final_x0_x3'),
+            stub.get('initial_exception_level'), stub.get('final_exception_level'),
+            stub.get('final_wdt_l2_cache_mmu_sequence_confirmed'), stub.get('final_psci_smc_confirmed')) != \
+            (files['lk.img']['sha256'], 'AArch32 ARM, then BLX to Thumb C entry',
+             '0xb005', '0x2', '0x4c400000', '0x164cac', '0x4c564cac',
+             '0x4c400080', '0x26790', '0x4c426590', False, None, None, None, False, False):
+        raise ValueError('LK early-stub evidence missing or overclaims final handoff')
     lk2 = record.get('scatter', {}).get('partitions', {}).get('lk2', [])
     if not lk2 or any(item.get('file_name') != 'lk.img' for item in lk2):
         raise ValueError('scatter must record that lk2 uses the lk.img package file')
@@ -305,7 +367,8 @@ def validate_record(record):
     return dict(status='OBSERVED_ONLY', package=package['build_number'],
                 selected_images=len(files), stock_fdt_matches_prebuilt=True,
                 recovery_overlay_matches_prebuilt=True, lk_entry_qualified=False,
-                jump_authorized=False, remaining_blockers=record['remaining_blockers'])
+                lk_early_stub=stub, jump_authorized=False,
+                remaining_blockers=record['remaining_blockers'])
 
 
 def load_record(path):

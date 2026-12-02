@@ -68,7 +68,43 @@ def android_boot(tree, overlay=None):
     return bytes(image)
 
 
+def minimal_lk_stub():
+    image = bytearray(0x200 + 0x164cac)
+    struct.pack_into('<II', image, 0, 0x58881688, 0x164cac)
+    words = {0x200: 0xea000007, 0x22c: 0xee110f10, 0x230: 0xe3c00a0b,
+             0x234: 0xe3c00005, 0x238: 0xe3800002, 0x23c: 0xee010f10,
+             0x258: 0xe4903004, 0x25c: 0xe4813004, 0x264: 0x1afffffb,
+             0x26c: 0xe12fff10, 0x310: 0xfa00991e}
+    for offset, value in words.items():
+        struct.pack_into('<I', image, offset, value)
+    struct.pack_into('<4I', image, 0x270, 0x4c400020, 0x4c400000,
+                     0x4c564cac, 0x4c400080)
+    return bytes(image)
+
+
 class ImageParserTests(unittest.TestCase):
+    def test_lk_early_stub_is_audited_without_claiming_final_handoff(self):
+        report = firmware.parse_lk_entry_stub(minimal_lk_stub())
+        self.assertEqual(report['sctlr_bits_cleared_mask'], '0xb005')
+        self.assertEqual(report['sctlr_bits_set_mask'], '0x2')
+        self.assertEqual(report['copy_target_pa'], '0x4c400000')
+        self.assertEqual(report['copy_size'], '0x164cac')
+        self.assertEqual(report['post_copy_branch_pa'], '0x4c400080')
+        self.assertEqual(report['c_entry_raw_offset'], '0x26790')
+        self.assertFalse(report['final_linux_entry_confirmed'])
+        self.assertIsNone(report['final_x0_x3'])
+        self.assertIsNone(report['initial_exception_level'])
+
+    def test_lk_early_stub_rejects_instruction_or_literal_drift(self):
+        bad = bytearray(minimal_lk_stub())
+        struct.pack_into('<I', bad, 0x230, 0xe3c00000)
+        with self.assertRaisesRegex(ValueError, 'instruction sequence'):
+            firmware.parse_lk_entry_stub(bytes(bad))
+        bad = bytearray(minimal_lk_stub())
+        struct.pack_into('<I', bad, 0x274, 0x40080000)
+        with self.assertRaisesRegex(ValueError, 'literal values'):
+            firmware.parse_lk_entry_stub(bytes(bad))
+
     def test_android_boot_v2_reads_nested_dt_table_and_tree(self):
         report = firmware.parse_android_boot_v2(android_boot(minimal_fdt()))
         self.assertEqual(report['dtb_table']['entries'][0]['model'], 'MT6853')
@@ -126,6 +162,8 @@ class TrackedFirmwareEvidenceTests(unittest.TestCase):
         self.assertFalse(result['jump_authorized'])
         self.assertTrue(result['stock_fdt_matches_prebuilt'])
         self.assertEqual(len(result['remaining_blockers']), 8)
+        self.assertEqual(result['lk_early_stub']['copy_target_pa'], '0x4c400000')
+        self.assertFalse(result['lk_early_stub']['final_linux_entry_confirmed'])
         self.assertTrue(all(x['manifest_md5_verified'] for x in self.record['files'].values()))
         self.assertEqual(self.record['dtbo']['fragment_target_values'], [0xffffffff])
         self.assertFalse(self.record['dtbo']['merge_or_target_resolution_verified'])
@@ -139,6 +177,10 @@ class TrackedFirmwareEvidenceTests(unittest.TestCase):
         bad['jump_authorized'] = True
         with self.assertRaisesRegex(ValueError, 'OBSERVED_ONLY'):
             firmware.validate_record(bad)
+        bad = copy.deepcopy(self.record)
+        bad['lk']['static_entry_stub']['source_image_sha256'] = '0' * 64
+        with self.assertRaisesRegex(ValueError, 'overclaims final handoff'):
+            firmware.validate_record(bad)
 
     def test_record_rejects_conflated_recovery_memory_and_static_lk_claim(self):
         bad = copy.deepcopy(self.record)
@@ -148,6 +190,10 @@ class TrackedFirmwareEvidenceTests(unittest.TestCase):
         bad = copy.deepcopy(self.record)
         bad['lk']['entry_state_confirmed'] = True
         with self.assertRaisesRegex(ValueError, 'qualification'):
+            firmware.validate_record(bad)
+        bad = copy.deepcopy(self.record)
+        bad['lk']['static_entry_stub']['final_exception_level'] = 'EL2'
+        with self.assertRaisesRegex(ValueError, 'overclaims final handoff'):
             firmware.validate_record(bad)
 
     def test_record_rejects_boot_header_mblock_address_disagreement(self):

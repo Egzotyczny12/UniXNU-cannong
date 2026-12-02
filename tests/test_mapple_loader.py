@@ -33,6 +33,18 @@ def native_with_local_relocations(count=2):
     return data
 
 
+def native_with_thread_starts(size=0):
+    data = bytearray(4096)
+    struct.pack_into('<8I', data, 0, 0xfeedfacf, 0x100000c, 0, 2, 2, 440, 0, 0)
+    struct.pack_into('<II16s4Q4I', data, 32, 0x19, 152, b'__TEXT', VA,
+                     4096, 0, 4096, 7, 5, 1, 0)
+    struct.pack_into('<16s16sQQ8I', data, 104, b'__thread_starts', b'__TEXT',
+                     VA + 0x100, size, 256, 0, 0, 0, 0, 0, 0, 0)
+    struct.pack_into('<II', data, 184, 5, 288)  # LC_UNIXTHREAD
+    struct.pack_into('<Q', data, 184 + 272, VA + 512)
+    return data
+
+
 class PayloadTests(unittest.TestCase):
     def test_exact_upstream_layout_and_segment_round_trip(self):
         data = native()
@@ -49,7 +61,7 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(payload[offset:offset + length], data)
         self.assertEqual(info['entry_va'], hex(VA + 512))
 
-    def test_local_relocation_table_is_reported_but_not_applied(self):
+    def test_zero_slide_makes_canonical_local_relocations_runtime_noops(self):
         inventory = mapple.macho_relocation_inventory(native_with_local_relocations())
         self.assertEqual(inventory['local_relocation_records'], 2)
         self.assertEqual(inventory['external_relocation_records'], 0)
@@ -57,6 +69,38 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(inventory['local_relocation_width_bytes'], {'8': 2})
         self.assertEqual(inventory['local_relocation_pcrel_records'], 0)
         self.assertFalse(inventory['loader_applies_dysymtab_relocations'])
+        self.assertEqual(inventory['macho_filetype'], 2)
+        self.assertEqual(inventory['text_vmaddr'], VA)
+        review = mapple.relocation_review(inventory, virtual_slide=0)
+        self.assertEqual(review['status'], 'NO_RUNTIME_RELOCATION_REQUIRED')
+        self.assertFalse(review['xnu_startup_consumes_dysymtab_relocations'])
+        unknown = mapple.relocation_review(inventory, virtual_slide=None)
+        self.assertEqual(unknown['status'], 'REVIEW_REQUIRED')
+        self.assertTrue(any('runtime virtual slide' in item for item in unknown['requirements']))
+
+    def test_nonzero_slide_is_blocked_without_thread_starts_or_chained_fixups(self):
+        inventory = mapple.macho_relocation_inventory(native_with_local_relocations())
+        self.assertEqual(inventory['thread_starts_section_count'], 0)
+        self.assertEqual(mapple.relocation_review(inventory, virtual_slide=0x1000)['status'],
+                         'REVIEW_REQUIRED')
+        self.assertTrue(any('__thread_starts' in item for item in
+                            mapple.relocation_review(inventory, virtual_slide=0x1000)['requirements']))
+
+    def test_incomplete_relocation_inventory_cannot_qualify(self):
+        incomplete = {'local_relocation_records': 2, 'external_relocation_records': 0,
+                      'chained_fixups_commands': 0}
+        self.assertEqual(mapple.relocation_review(incomplete, virtual_slide=0)['status'],
+                         'REVIEW_REQUIRED')
+        canonical = mapple.macho_relocation_inventory(native_with_local_relocations())
+        self.assertEqual(mapple.relocation_review(canonical, virtual_slide=False)['status'],
+                         'REVIEW_REQUIRED')
+
+    def test_empty_thread_starts_section_is_distinguished_from_missing(self):
+        inventory = mapple.macho_relocation_inventory(native_with_thread_starts(0))
+        self.assertEqual(inventory['thread_starts_section_count'], 1)
+        self.assertEqual(inventory['thread_starts_bytes'], 0)
+        nonempty = mapple.macho_relocation_inventory(native_with_thread_starts(16))
+        self.assertEqual(nonempty['thread_starts_bytes'], 16)
 
     def test_local_relocation_table_bounds_are_checked(self):
         data = native_with_local_relocations()
@@ -64,16 +108,19 @@ class PayloadTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'bounds'):
             mapple.macho_relocation_inventory(data)
 
-    def test_relocation_review_keeps_each_unhandled_format_open(self):
+    def test_external_and_chained_relocations_remain_open(self):
         inventory = {'local_relocation_records': 1, 'external_relocation_records': 0,
-                     'chained_fixups_commands': 1}
-        review = mapple.relocation_review(inventory)
+                     'macho_filetype': 2,
+                     'chained_fixups_commands': 1, 'local_relocation_type_counts': {'0': 1},
+                     'local_relocation_width_bytes': {'8': 1},
+                     'local_relocation_pcrel_records': 0,
+                     'local_relocation_extern_records': 0,
+                     'local_relocation_scattered_records': 0}
+        review = mapple.relocation_review(inventory, virtual_slide=0)
         self.assertEqual(review['status'], 'REVIEW_REQUIRED')
-        self.assertEqual(len(review['requirements']), 2)
-        clean = mapple.relocation_review({'local_relocation_records': 0,
-                                          'external_relocation_records': 0,
-                                          'chained_fixups_commands': 0})
-        self.assertEqual(clean['status'], 'NO_RELOCATION_RECORDS')
+        self.assertTrue(any('CHAINED_FIXUPS' in item for item in review['requirements']))
+        clean = mapple.relocation_review(mapple.macho_relocation_inventory(native()), virtual_slide=0)
+        self.assertEqual(clean['status'], 'NO_RUNTIME_RELOCATION_REQUIRED')
 
     def test_rejects_arm64e_and_fileset(self):
         for field, value in ((8, 2), (12, 12)):

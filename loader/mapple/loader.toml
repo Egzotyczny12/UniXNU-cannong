@@ -5,6 +5,7 @@ os_profile = "ios-16.7.16-20H392"
 xnu_version = "8796.141.3"
 darwin = "22.6.0"
 page_size = 4096
+xnu_link_address = 0xfffffff007004000
 upstream_revision = "c716e66bb5f742caed897a6b8751cd95e1b1fb00"
 kernel_relative_path = "out/cannong/ios-16.7.16-20H392/cannong/kernel/kernel.macho"
 # Unqualified, deliberately unset: do not infer placement from total DRAM size.

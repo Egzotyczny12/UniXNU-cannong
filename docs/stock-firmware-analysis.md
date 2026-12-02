@@ -40,10 +40,16 @@ oraz parsowane fakty. `scripts/firmware_evidence.py` czyta tylko `lk.img`,
   ale długości nie są równe: recovery header ma `0xf45369`; wcześniejszy
   aktywny FDT kończy initrd pod `0x495dcfe2`, a nowszy snapshot ADB pod
   `0x49f82407`. Przyczyna różnic i czas życia zakresów pozostają nieznane.
-- W `lk.img` znaleziono tekstowe markery kodu dla mblock/DRAM, WDT,
-  wyboru trybu startu/recovery oraz komunikat `disable wdt, l2, cache, mmu`.
-  To wyłącznie napisy w obrazie: bez symboli i potwierdzonego adresu bazowego
-  nie dowodzą kolejności ani stanu rejestrów przy przekazaniu. W tekstach nie
+- W `lk.img` znaleziono tekstowe markery dla mblock/DRAM, WDT i wyboru trybu
+  startu/recovery. Dezasemblacja surowego stubu pod offsetem `0x200` potwierdza
+  wczesny kod ARM32: odczyt CP15 SCTLR, wyczyszczenie bitów z maski `0xb005`,
+  ustawienie `0x2`, kopiowanie `0x164cac` bajtów do `0x4c400000`, skok do
+  `0x4c400080` i BLX do skopiowanego C entry (`0x4c426590` przy mapowaniu
+  wywnioskowanym z kodu kopiującego); przed wejściem C ustawia bankowane stosy
+  trybów IRQ/FIQ/ABT/UND/SYS/SVC. Nie ustala to EL. To wczesny stub, nie
+  końcowy skok LK do Linuksa. Komunikat `disable wdt, l2, cache, mmu` pozostaje
+  napisem; finalna sekwencja watchdog/L2/MMU/cache, `x0`–`x3`, EL oraz PSCI/SMC
+  nie są potwierdzone. W tekstach nie
   znaleziono `CNTFRQ`, `GICv3`, `redistributor`, `NVRAM` ani `entropy`; to też
   nie dowodzi braku tych funkcji w kodzie.
 - Lokalny aktywny recovery FDT różni się od bazowego stock FDT: raportuje
@@ -62,3 +68,18 @@ przekazania. Nie potwierdzono też działania watchdog, NVRAM/entropii, ścieże
 odzyskiwania ani runtime'owych rezerwacji/mblock. Wartość 13 MHz w bazowym FDT
 nie jest pomiarem licznika. Androidowe adresy i rozmiary nie są kontraktem
 LK → shim → XNU. `jump_authorized` musi pozostać `false`.
+
+## Relokacje i granica testu shima
+
+Plikowy `__TEXT` VMA kernela z artefaktu `46735861196` jest równy
+`VM_KERNEL_LINK_ADDRESS` (`0xfffffff007004000`), ale nie dowodzi runtime
+slide 0. XNU 8796.141.3 wylicza slide z runtime adresu nagłówka; statyczna
+ścieżka rebase używa `__thread_starts`, gdy ta sekcja nie jest pusta. Przy
+potwierdzonym runtime slide 0 wpisy `LC_DYSYMTAB` typu `ARM64_RELOC_UNSIGNED`,
+8 bajtów, nie wymagają przeliczenia. Nieznany runtime slide i każdy slide
+niezerowy pozostają niezakwalifikowane.
+
+Shim jest budowany, lecz `cannong_handoff_ready` pozostaje zerem, a diagnostyka
+trafia tylko do BSS. Przed RAM-only próbą trzeba potwierdzić bezpieczną metodę
+załadowania/odzyskania, kontrakt wejścia LK, obszar RAM i sposób odczytu
+markera. Szczegóły są w [`boot-preparation.md`](boot-preparation.md).

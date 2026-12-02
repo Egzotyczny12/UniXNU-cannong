@@ -86,7 +86,7 @@ def kernel_segments(data):
 
 
 def macho_relocation_inventory(data):
-    """Inventory relocation commands without applying or qualifying them."""
+    """Inventory runtime-relevant Mach-O fixup metadata without applying it."""
     if len(data) < 32:
         raise ValueError('truncated Mach-O')
     magic, cpu, subtype, kind, ncmds, sizeofcmds, _, _ = struct.unpack_from('<8I', data)
@@ -94,13 +94,34 @@ def macho_relocation_inventory(data):
     if magic != 0xfeedfacf or cpu != 0x100000c or end > len(data) or ncmds > 4096:
         raise ValueError('invalid ARM64 Mach-O load-command bounds')
     at, dysymtab, chained = 32, None, 0
+    text_vmaddr = None
+    thread_starts_sections = []
     for _ in range(ncmds):
         if at + 8 > end:
             raise ValueError('truncated Mach-O load command')
         cmd, size = struct.unpack_from('<II', data, at)
         if size < 8 or size & 7 or at + size > end:
             raise ValueError('invalid Mach-O load-command size')
-        if cmd == 0xb:  # LC_DYSYMTAB
+        if cmd == 0x19:  # LC_SEGMENT_64
+            if size < 72:
+                raise ValueError('short LC_SEGMENT_64')
+            segment = data[at + 8:at + 24].split(b'\0', 1)[0].decode('ascii', 'replace')
+            vmaddr, = struct.unpack_from('<Q', data, at + 24)
+            nsects, = struct.unpack_from('<I', data, at + 64)
+            if nsects > 4096 or 72 + nsects * 80 > size:
+                raise ValueError('LC_SEGMENT_64 section bounds invalid')
+            if segment == '__TEXT':
+                if text_vmaddr is not None:
+                    raise ValueError('duplicate __TEXT segment')
+                text_vmaddr = vmaddr
+            for index in range(nsects):
+                sec = at + 72 + index * 80
+                sectname = data[sec:sec + 16].split(b'\0', 1)[0]
+                sec_segment = data[sec + 16:sec + 32].split(b'\0', 1)[0]
+                secsize, = struct.unpack_from('<Q', data, sec + 40)
+                if sectname == b'__thread_starts' and sec_segment == b'__TEXT':
+                    thread_starts_sections.append(secsize)
+        elif cmd == 0xb:  # LC_DYSYMTAB
             if size < 80 or dysymtab is not None:
                 raise ValueError('short or duplicate LC_DYSYMTAB')
             values = struct.unpack_from('<18I', data, at + 8)
@@ -137,7 +158,11 @@ def macho_relocation_inventory(data):
         at += size
     if at != end:
         raise ValueError('Mach-O load-command size does not match header')
-    return dict(dysymtab_present=dysymtab is not None,
+    return dict(macho_filetype=kind,
+                text_vmaddr=text_vmaddr,
+                thread_starts_section_count=len(thread_starts_sections),
+                thread_starts_bytes=sum(thread_starts_sections),
+                dysymtab_present=dysymtab is not None,
                 external_relocation_records=dysymtab['external_relocation_records'] if dysymtab else 0,
                 local_relocation_records=dysymtab['local_relocation_records'] if dysymtab else 0,
                 local_relocation_type_counts=dysymtab['local_relocation_type_counts'] if dysymtab else {},
@@ -149,16 +174,64 @@ def macho_relocation_inventory(data):
                 loader_applies_dysymtab_relocations=False)
 
 
-def relocation_review(inventory):
+def relocation_review(inventory, virtual_slide):
     requirements = []
-    if inventory['local_relocation_records'] or inventory['external_relocation_records']:
-        requirements.append('determine whether LC_DYSYMTAB relocation records must be applied before XNU entry')
-    if inventory['chained_fixups_commands']:
+    required = ('macho_filetype', 'local_relocation_records', 'external_relocation_records',
+                'chained_fixups_commands', 'local_relocation_type_counts',
+                'local_relocation_width_bytes', 'local_relocation_pcrel_records',
+                'local_relocation_extern_records', 'local_relocation_scattered_records')
+    missing = [key for key in required if key not in inventory]
+    if missing:
+        requirements.append('relocation inventory is incomplete: ' + ', '.join(missing))
+    local_count = inventory.get('local_relocation_records')
+    external_count = inventory.get('external_relocation_records')
+    chained_count = inventory.get('chained_fixups_commands')
+    counts_valid = all(type(x) is int and x >= 0 for x in
+                       (local_count, external_count, chained_count,
+                        inventory.get('local_relocation_pcrel_records'),
+                        inventory.get('local_relocation_extern_records'),
+                        inventory.get('local_relocation_scattered_records')))
+    if not counts_valid:
+        requirements.append('relocation inventory has invalid record counts')
+    local_count = local_count if type(local_count) is int and local_count >= 0 else -1
+    external_count = external_count if type(external_count) is int and external_count >= 0 else -1
+    chained_count = chained_count if type(chained_count) is int and chained_count >= 0 else -1
+    local_canonical = (
+        inventory.get('local_relocation_type_counts') == ({'0': local_count} if local_count else {}) and
+        inventory.get('local_relocation_width_bytes') == ({'8': local_count} if local_count else {}) and
+        inventory.get('local_relocation_pcrel_records', 0) == 0 and
+        inventory.get('local_relocation_extern_records', 0) == 0 and
+        inventory.get('local_relocation_scattered_records', 0) == 0
+    )
+    if virtual_slide is None:
+        requirements.append('runtime virtual slide is not determined by the staged Mach-O link-time addresses')
+    elif type(virtual_slide) is not int:
+        requirements.append('runtime virtual slide must be an integer byte offset')
+    elif virtual_slide != 0:
+        requirements.append('this MAPPLE staging path requires virtual slide 0; nonzero slide is unsupported')
+        if inventory.get('thread_starts_bytes', 0) == 0 and not chained_count:
+            requirements.append('kernel has no __thread_starts data or chained fixups for a nonzero slide')
+    if inventory.get('macho_filetype', 2) != 2:
+        requirements.append('XNU relocation review only qualifies MH_EXECUTE inputs')
+    if external_count:
+        requirements.append('external LC_DYSYMTAB relocations are not applied by this loader')
+    if chained_count:
         requirements.append('resolve LC_DYLD_CHAINED_FIXUPS before XNU entry')
-    return dict(status='REVIEW_REQUIRED' if requirements else 'NO_RELOCATION_RECORDS',
+    if local_count and not local_canonical:
+        requirements.append('local LC_DYSYMTAB records are not all canonical 64-bit ARM64_RELOC_UNSIGNED entries')
+    if local_count and not external_count and local_canonical and \
+            virtual_slide is not None and virtual_slide != 0:
+        requirements.append('XNU startup does not consume LC_DYSYMTAB as its kernel slide-fixup list')
+    qualified = not requirements and type(virtual_slide) is int and virtual_slide == 0 and local_canonical
+    return dict(status='NO_RUNTIME_RELOCATION_REQUIRED' if qualified else 'REVIEW_REQUIRED',
                 requirements=requirements,
+                virtual_slide=virtual_slide,
                 loader_applies_dysymtab_relocations=False,
-                note='relocation records are inventoried only; loader/XNU relocation semantics are not inferred')
+                xnu_startup_consumes_dysymtab_relocations=False,
+                note=('MAPPLE preserves Mach-O VMAs and uses physical placement separately. XNU 8796.141.3 '
+                      'computes static-kernel slide from the runtime Mach header address. At explicitly '
+                      'confirmed slide 0, canonical local records require no changes. A file VMA alone does '
+                      'not prove runtime slide; nonzero slide is not qualified.'))
 
 
 def stage(data, cmdline):
@@ -289,8 +362,7 @@ def main():
                   open_requirements=['LK entry/load contract and recovery procedure',
                                      'qualified non-overlapping RAM window including dynamic reservations',
                                      'XNU Apple ADT and MT6853 platform/timer handoff',
-                                     'watchdog/diagnostics',
-                                     'kernel relocation semantics not yet audited'])
+                                     'watchdog/diagnostics'])
     report['shim'] = build(out, config)
     kernel_input = args.kernel or (args.unixnu_root / config['kernel_relative_path'] if args.unixnu_root else None)
     if kernel_input:
@@ -307,15 +379,23 @@ def main():
             raise ValueError('kernel Darwin banner does not match this profile')
         payload, info = stage(data, config['cmdline'])
         relocation = macho_relocation_inventory(data)
-        review = relocation_review(relocation)
-        if review['status'] == 'REVIEW_REQUIRED':
-            report['open_requirements'] = [item for item in report['open_requirements']
-                                           if item != 'kernel relocation semantics not yet audited']
-            report['open_requirements'].extend(review['requirements'])
-        else:
-            report['open_requirements'].remove('kernel relocation semantics not yet audited')
+        text_vmaddr = relocation['text_vmaddr']
+        text_segments = [s for s in info['segments'] if s['name'] == '__TEXT']
+        if text_vmaddr is None or len(text_segments) != 1 or text_vmaddr != text_segments[0]['vmaddr']:
+            raise ValueError('Mach-O __TEXT address and staged kernel virtual base disagree')
+        # Mach-O's link-time __TEXT VMA is not the runtime VA of the loaded
+        # header. Only a qualified entry mapping can establish XNU's slide.
+        link_time_delta = text_vmaddr - config['xnu_link_address']
+        review = relocation_review(relocation, virtual_slide=None)
+        review['macho_link_time_delta'] = link_time_delta
+        if link_time_delta != 0:
+            review['requirements'].append('Mach-O __TEXT link-time VMA differs from configured XNU link address')
+        report['open_requirements'].extend(review['requirements'])
         (out / 'kernel.mapple-staging').write_bytes(payload)
         report['kernel'] = dict(info, native_sha256=sha(data),
+                                xnu_link_address=hex(config['xnu_link_address']),
+                                macho_link_time_delta=link_time_delta,
+                                runtime_virtual_slide=None,
                                 relocation_inventory=relocation,
                                 relocation_review=review,
                                 native_record_sha256=sha(kernel.with_suffix('.json').read_bytes()),
