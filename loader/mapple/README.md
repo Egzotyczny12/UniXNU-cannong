@@ -34,6 +34,11 @@ header, 32-byte segment records) and checks every segment byte after packing.
 The native file is unchanged; chained-fixup presence is reported, not silently
 resolved or declared bootable.
 
+The host integration report also parses `LC_DYSYMTAB` relocation tables.
+Those records are not modified by MAPPLE; if present, their runtime semantics
+must be reviewed before any jump. A clean shim/kernel binding is not evidence
+that LK handoff or XNU entry works.
+
 ## Deliberate stop at integration
 
 `out/mapple/kernel.mapple-staging` connects the real native kernel's virtual

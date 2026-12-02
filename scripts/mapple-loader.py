@@ -85,6 +85,82 @@ def kernel_segments(data):
     return segments, entry, chained_fixups
 
 
+def macho_relocation_inventory(data):
+    """Inventory relocation commands without applying or qualifying them."""
+    if len(data) < 32:
+        raise ValueError('truncated Mach-O')
+    magic, cpu, subtype, kind, ncmds, sizeofcmds, _, _ = struct.unpack_from('<8I', data)
+    end = 32 + sizeofcmds
+    if magic != 0xfeedfacf or cpu != 0x100000c or end > len(data) or ncmds > 4096:
+        raise ValueError('invalid ARM64 Mach-O load-command bounds')
+    at, dysymtab, chained = 32, None, 0
+    for _ in range(ncmds):
+        if at + 8 > end:
+            raise ValueError('truncated Mach-O load command')
+        cmd, size = struct.unpack_from('<II', data, at)
+        if size < 8 or size & 7 or at + size > end:
+            raise ValueError('invalid Mach-O load-command size')
+        if cmd == 0xb:  # LC_DYSYMTAB
+            if size < 80 or dysymtab is not None:
+                raise ValueError('short or duplicate LC_DYSYMTAB')
+            values = struct.unpack_from('<18I', data, at + 8)
+            ext_off, ext_count, local_off, local_count = values[14:18]
+            for label, offset, count in (('external', ext_off, ext_count), ('local', local_off, local_count)):
+                if count and (offset < end or offset + count * 8 > len(data)):
+                    raise ValueError('LC_DYSYMTAB ' + label + ' relocation bounds invalid')
+            types, widths, pcrel, extern, scattered = {}, {}, 0, 0, 0
+            for i in range(local_count):
+                r_address, r_info = struct.unpack_from('<II', data, local_off + i * 8)
+                if r_address & 0x80000000:  # scattered relocation marker is in r_address
+                    scattered += 1
+                    continue
+                r_type = r_info >> 28
+                r_pcrel = (r_info >> 24) & 1
+                r_length = (r_info >> 25) & 3
+                r_extern = (r_info >> 27) & 1
+                types[str(r_type)] = types.get(str(r_type), 0) + 1
+                width = str(1 << r_length)
+                widths[width] = widths.get(width, 0) + 1
+                pcrel += r_pcrel
+                extern += r_extern
+            dysymtab = dict(external_relocation_offset=ext_off,
+                            external_relocation_records=ext_count,
+                            local_relocation_offset=local_off,
+                            local_relocation_records=local_count,
+                            local_relocation_type_counts=types,
+                            local_relocation_width_bytes=widths,
+                            local_relocation_pcrel_records=pcrel,
+                            local_relocation_extern_records=extern,
+                            local_relocation_scattered_records=scattered)
+        elif cmd == 0x80000034:
+            chained += 1
+        at += size
+    if at != end:
+        raise ValueError('Mach-O load-command size does not match header')
+    return dict(dysymtab_present=dysymtab is not None,
+                external_relocation_records=dysymtab['external_relocation_records'] if dysymtab else 0,
+                local_relocation_records=dysymtab['local_relocation_records'] if dysymtab else 0,
+                local_relocation_type_counts=dysymtab['local_relocation_type_counts'] if dysymtab else {},
+                local_relocation_width_bytes=dysymtab['local_relocation_width_bytes'] if dysymtab else {},
+                local_relocation_pcrel_records=dysymtab['local_relocation_pcrel_records'] if dysymtab else 0,
+                local_relocation_extern_records=dysymtab['local_relocation_extern_records'] if dysymtab else 0,
+                local_relocation_scattered_records=dysymtab['local_relocation_scattered_records'] if dysymtab else 0,
+                chained_fixups_commands=chained,
+                loader_applies_dysymtab_relocations=False)
+
+
+def relocation_review(inventory):
+    requirements = []
+    if inventory['local_relocation_records'] or inventory['external_relocation_records']:
+        requirements.append('determine whether LC_DYSYMTAB relocation records must be applied before XNU entry')
+    if inventory['chained_fixups_commands']:
+        requirements.append('resolve LC_DYLD_CHAINED_FIXUPS before XNU entry')
+    return dict(status='REVIEW_REQUIRED' if requirements else 'NO_RELOCATION_RECORDS',
+                requirements=requirements,
+                loader_applies_dysymtab_relocations=False,
+                note='relocation records are inventoried only; loader/XNU relocation semantics are not inferred')
+
+
 def stage(data, cmdline):
     segments, entry, fixups = kernel_segments(data)
     line = cmdline.encode('ascii')
@@ -213,7 +289,8 @@ def main():
                   open_requirements=['LK entry/load contract and recovery procedure',
                                      'qualified non-overlapping RAM window including dynamic reservations',
                                      'XNU Apple ADT and MT6853 platform/timer handoff',
-                                     'watchdog/diagnostics and any kernel chained-fixup resolution'])
+                                     'watchdog/diagnostics',
+                                     'kernel relocation semantics not yet audited'])
     report['shim'] = build(out, config)
     kernel_input = args.kernel or (args.unixnu_root / config['kernel_relative_path'] if args.unixnu_root else None)
     if kernel_input:
@@ -229,8 +306,18 @@ def main():
         if f"Kernel Version {config['darwin']}:".encode() not in data:
             raise ValueError('kernel Darwin banner does not match this profile')
         payload, info = stage(data, config['cmdline'])
+        relocation = macho_relocation_inventory(data)
+        review = relocation_review(relocation)
+        if review['status'] == 'REVIEW_REQUIRED':
+            report['open_requirements'] = [item for item in report['open_requirements']
+                                           if item != 'kernel relocation semantics not yet audited']
+            report['open_requirements'].extend(review['requirements'])
+        else:
+            report['open_requirements'].remove('kernel relocation semantics not yet audited')
         (out / 'kernel.mapple-staging').write_bytes(payload)
         report['kernel'] = dict(info, native_sha256=sha(data),
+                                relocation_inventory=relocation,
+                                relocation_review=review,
                                 native_record_sha256=sha(kernel.with_suffix('.json').read_bytes()),
                                 payload_sha256=sha(payload),
                                 payload_bytes=len(payload), payload_magic='MAPPLEPL',

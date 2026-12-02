@@ -19,6 +19,20 @@ def native():
     return data
 
 
+def native_with_local_relocations(count=2):
+    data = native()
+    struct.pack_into('<I', data, 16, 3)  # ncmds
+    struct.pack_into('<I', data, 20, 440)  # sizeofcmds
+    struct.pack_into('<II', data, 392, 0xb, 80)  # LC_DYSYMTAB
+    values = [0] * 18
+    values[16] = 1024
+    values[17] = count
+    struct.pack_into('<18I', data, 400, *values)
+    for i in range(count):
+        struct.pack_into('<II', data, 1024 + i * 8, 0x100 + i * 8, 3 << 25)
+    return data
+
+
 class PayloadTests(unittest.TestCase):
     def test_exact_upstream_layout_and_segment_round_trip(self):
         data = native()
@@ -34,6 +48,32 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual((va, size, length), (VA, 4096, 4096))
         self.assertEqual(payload[offset:offset + length], data)
         self.assertEqual(info['entry_va'], hex(VA + 512))
+
+    def test_local_relocation_table_is_reported_but_not_applied(self):
+        inventory = mapple.macho_relocation_inventory(native_with_local_relocations())
+        self.assertEqual(inventory['local_relocation_records'], 2)
+        self.assertEqual(inventory['external_relocation_records'], 0)
+        self.assertEqual(inventory['local_relocation_type_counts'], {'0': 2})
+        self.assertEqual(inventory['local_relocation_width_bytes'], {'8': 2})
+        self.assertEqual(inventory['local_relocation_pcrel_records'], 0)
+        self.assertFalse(inventory['loader_applies_dysymtab_relocations'])
+
+    def test_local_relocation_table_bounds_are_checked(self):
+        data = native_with_local_relocations()
+        struct.pack_into('<I', data, 468, 0xfffffff0)
+        with self.assertRaisesRegex(ValueError, 'bounds'):
+            mapple.macho_relocation_inventory(data)
+
+    def test_relocation_review_keeps_each_unhandled_format_open(self):
+        inventory = {'local_relocation_records': 1, 'external_relocation_records': 0,
+                     'chained_fixups_commands': 1}
+        review = mapple.relocation_review(inventory)
+        self.assertEqual(review['status'], 'REVIEW_REQUIRED')
+        self.assertEqual(len(review['requirements']), 2)
+        clean = mapple.relocation_review({'local_relocation_records': 0,
+                                          'external_relocation_records': 0,
+                                          'chained_fixups_commands': 0})
+        self.assertEqual(clean['status'], 'NO_RELOCATION_RECORDS')
 
     def test_rejects_arm64e_and_fileset(self):
         for field, value in ((8, 2), (12, 12)):

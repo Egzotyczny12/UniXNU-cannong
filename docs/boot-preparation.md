@@ -186,6 +186,23 @@ always marked unqualified and `jump_authorized=false`. Recovery initrd and
 mblock addresses are evidence about recovery only, not assignments for the
 future handoff.
 
+## Native kernel relocation audit
+
+The kernel from Actions artifact `46735861196` has SHA-256
+`a5811783df7da40187876d425314ca6d7c4d190754628a036f5ebf1d7e4645f4`, is
+14,763,592 bytes, and has entry VA `0xfffffff0073c3488`. Its Mach-O has ten
+segments, no `LC_DYLD_CHAINED_FIXUPS`, and an `LC_DYSYMTAB` local relocation
+table with 58,200 records. All records have numeric type 0, 8-byte width,
+`pcrel=0`, and `extern=0`. `scripts/mapple-loader.py` inventories these records;
+the current loader does not apply them. Whether the static-VA/physical-base
+mapping makes application unnecessary is still unresolved, so this is now an
+explicit pre-entry review item rather than a claimed fixup requirement.
+
+The offline workflow for commit `93c2691` passed, including shim build and
+kernel binding. Its report still has `hardware_qualified=false`,
+`jump_authorized=false`, `boot_image_created=false`; success validates the
+staging path, not execution on MT6853.
+
 The report includes the ADB observation with status `OBSERVED_ONLY`. It does
 not populate `memory.toml`, satisfy LK snapshot review, mark an Apple ADT node
 ready, or reduce LK placement blockers. `adb devices` identified one attached
