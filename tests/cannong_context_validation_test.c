@@ -49,15 +49,30 @@ int main(void)
 	assert(total == 113);
 	assert(cannong_capture_entry_context(&context, (uintptr_t)fdt, 4, 0,
 					     0x80000000) == NULL);
+	assert(context.schema_magic == CANNONG_CONTEXT_MAGIC);
+	assert(context.schema_version == CANNONG_CONTEXT_SCHEMA);
+	assert(context.record_bytes == sizeof(context));
 	assert(context.status == CANNONG_CONTEXT_FDT_CANDIDATE_VALID);
+	assert(context.shim_x0_role == CANNONG_X0_SHIM_FDT_CANDIDATE);
 	assert(context.entry_x0_candidate == (uintptr_t)fdt);
 	assert(context.current_el == 4 && context.sctlr_el1 == 0);
 	assert(context.mpidr_el1 == 0x80000000 && context.fdt_total_size == 113);
+	assert(context.boot_args_abi.revision == 2 && context.boot_args_abi.version == 2);
+	assert(context.boot_args_abi.bytes == 736);
+	assert(context.boot_args_abi.device_tree_p_offset == 96);
+	assert(context.boot_args_abi.device_tree_length_offset == 104);
+	assert(context.boot_args_abi.command_line_offset == 108);
+	assert(context.boot_args_abi.boot_flags_offset == 720);
+	assert(context.boot_args_abi.xnu_entry_x0_role == CANNONG_X0_XNU_BOOT_ARGS_PHYSICAL);
+	assert(context.boot_args_abi.state == CANNONG_BOOT_ARGS_ABI_ONLY_NOT_PREPARED);
 
 	assert(cannong_capture_entry_context(&context, 1, 4, 0, 0) != NULL);
-	assert(context.status == CANNONG_CONTEXT_EMPTY);
+	assert(context.schema_magic == CANNONG_CONTEXT_MAGIC);
+	assert(context.status == CANNONG_CONTEXT_CAPTURED_REJECTED);
 	assert(cannong_capture_entry_context(&context, (uintptr_t)fdt, 8, 0, 0) != NULL);
+	assert(context.status == CANNONG_CONTEXT_CAPTURED_REJECTED);
 	assert(cannong_capture_entry_context(&context, (uintptr_t)fdt, 4, 0x1000, 0) != NULL);
+	assert(context.status == CANNONG_CONTEXT_CAPTURED_REJECTED);
 
 	make_fdt();
 	put_be32(4, 39);        /* totalsize is shorter than the FDT header */

@@ -64,7 +64,10 @@ class PayloadTests(unittest.TestCase):
             self.assertIn('mrs\tx1, CurrentEL', start)
             self.assertIn('mrs\tx2, sctlr_el1', start)
             self.assertIn('mrs\tx3, mpidr_el1', start)
+            self.assertIn('deviceTreeP) == 96', loader)
+            self.assertIn('deviceTreeLength) == 104', loader)
             self.assertIn('bootFlags) == 720', loader)
+            self.assertIn('sizeof(struct boot_args) == 736', loader)
             self.assertIn('if (!cannong_fdt_validate(dtb, 0))', loader)
 
     def test_cannong_adapter_fails_closed_on_unpinned_source(self):

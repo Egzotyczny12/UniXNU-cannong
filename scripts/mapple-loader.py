@@ -314,7 +314,11 @@ def adapt_cannong_sources(work):
         raise ValueError('pinned loader payload include differs')
     source = source.replace(include, include + '#include "cannong_fdt.h"\n')
     old = '_Static_assert(__builtin_offsetof(struct boot_args, CommandLine) == 108, "boot_args layout");\n'
-    new = old + '_Static_assert(__builtin_offsetof(struct boot_args, bootFlags) == 720, "bootFlags ABI offset");\n'
+    new = (old +
+           '_Static_assert(__builtin_offsetof(struct boot_args, deviceTreeP) == 96, "deviceTreeP ABI offset");\n'
+           '_Static_assert(__builtin_offsetof(struct boot_args, deviceTreeLength) == 104, "deviceTreeLength ABI offset");\n'
+           '_Static_assert(__builtin_offsetof(struct boot_args, bootFlags) == 720, "bootFlags ABI offset");\n'
+           '_Static_assert(sizeof(struct boot_args) == 736, "boot_args ABI size");\n')
     if source.count(old) != 1:
         raise ValueError('pinned boot_args declaration differs; ABI assertion not applied')
     source = source.replace(old, new)

@@ -59,7 +59,13 @@ bounded serialized FDT structure before calling the upstream loader. This
 does not prove that the pointer is mapped/readable, that LK actually passes an
 FDT in `x0`, or that the captured EL/cache state matches the requirement.
 Those are runtime LK qualifications, not observations from the shim build.
-The host test exercises the same FDT/context validator used by the shim.
+The versioned `CTX1` record stores these raw values and FDT validation status.
+It also describes the pinned XNU `boot_args` ABI separately (size 736; offsets
+96/104/108/720) and labels future XNU `x0` as physical `boot_args`. Its state
+is `ABI_ONLY_NOT_PREPARED`: it contains no fabricated `boot_args` instance or
+physical pointer. Compile-time assertions bind these recorded ABI values to
+the loader's actual C structure. The host test exercises the same
+FDT/context validator used by the shim.
 The `boot_args` ABI assertion for `bootFlags` at byte offset 720 concerns a
 future XNU entry structure; it does not redefine shim-entry `x0`.
 `cannong_handoff_ready` remains zero with no enabling code path. Diagnostics

@@ -48,10 +48,18 @@ void shim_main(uint64_t entry_x0, uint64_t current_el, uint64_t sctlr_el1,
     con_str("cannong", "MT6853 / native XNU 8796.141.3 integration only");
     const char *context_error = cannong_capture_entry_context(
         &cannong_entry, entry_x0, current_el, sctlr_el1, mpidr_el1);
+    con_hex("context_magic", cannong_entry.schema_magic);
+    con_hex("context_schema", cannong_entry.schema_version);
+    con_hex("context_bytes", cannong_entry.record_bytes);
+    con_hex("context_status", cannong_entry.status);
+    con_hex("shim_x0_role", cannong_entry.shim_x0_role);
     con_hex("entry_x0_candidate", cannong_entry.entry_x0_candidate);
     con_hex("CurrentEL", cannong_entry.current_el);
     con_hex("SCTLR_EL1", cannong_entry.sctlr_el1);
     con_hex("MPIDR_EL1", cannong_entry.mpidr_el1);
+    con_hex("boot_args_abi_bytes", cannong_entry.boot_args_abi.bytes);
+    con_hex("boot_args_x0_role", cannong_entry.boot_args_abi.xnu_entry_x0_role);
+    con_hex("boot_args_state", cannong_entry.boot_args_abi.state);
     if (context_error)
         con_str("entry_context", context_error);
     else {

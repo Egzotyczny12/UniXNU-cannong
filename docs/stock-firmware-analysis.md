@@ -89,19 +89,22 @@ końcowych argumentów wejściowych. Napisy `lk_jump64`, `boot_linux` i
 
 W surowym obrazie napisy `lk_jump64`, `boot_linux`, `[LK]jump to K64 %x` i
 `smc jump` są przy offsetach `0xa3228`, `0xa3234`, `0xa3638` i `0xa3650`;
-`boot_linux` występuje też przy `0xa4964`. Są to offsety danych, nie adresy
-funkcji. Wymuszony disassembly Thumb w tych miejscach pokazuje tekst, nie
-funkcję wykonującą skok. Nie udało się wiarygodnie powiązać tych napisów z
-końcowym `bx`/`blx` ani ustalić rejestru celu; końcowy transfer pozostaje poza
-granicą potwierdzonego dowodu.
+`boot_linux` pod `0xa4964` jest podciągiem większego tekstu
+`ABCDEFGHIJKLMNOPQRSTUVWXYZ456789boot_linux_fdt` zaczynającego się pod
+`0xa4944`, nie osobnym symbolem/funkcją. To offsety danych, nie adresy funkcji.
+Wymuszony disassembly Thumb w tych miejscach pokazuje tekst, nie funkcję
+wykonującą skok. Nie udało się wiarygodnie powiązać tych napisów z końcowym
+`bx`/`blx` ani ustalić rejestru celu; końcowy transfer pozostaje poza granicą
+potwierdzonego dowodu.
 
 W otoczeniu znajdują się też komunikat o nieudanym wejściu do EL1 (`0xa365c`)
 i komunikaty parsera Android boot image, np. `mboot_android_load_bootimg_hdr`
 (`0x7c0a4`) oraz `mboot_android_load_img_hdr` (`0x7c900`). Bezpośrednie
-wyszukanie wyrównanych 32-bitowych wskaźników do tych napisów — jako offsetów
-obrazu oraz z mapowaniem kopii wczesnego stubu — nie znalazło odwołań. Nie
-rozstrzyga to odwołań PC-relative ani pośrednich. Wymuszony disassembly Thumb w obszarze
-napisów dekoduje tekst, nie kod funkcji. Potwierdza to obecność nazw i kodu
+wyszukanie 32-bitowych sekwencji little-endian do tych offsetów, także
+niewyrównanych, oraz adresów wynikających z mapowania kopii wczesnego stubu,
+nie znalazło bezpośrednich trafień. Nie rozstrzyga to odwołań PC-relative ani
+pośrednich. Wymuszony disassembly Thumb w obszarze napisów dekoduje tekst, nie
+kod funkcji. Potwierdza to obecność nazw i kodu
 parsera Androida w obrazie, lecz nie ich osiągalność, liczbę modułów ani relację
 sterowania z końcowym skokiem. Dokładne miejsce branch, cel i argumenty nadal
 są nieustalone.
