@@ -172,6 +172,27 @@ def validate_adb_snapshot(snapshot, observed_fdt=None):
             hardware.get('model') != 'MT6853T' or \
             hardware.get('compatible') != ['mediatek,MT6853']:
         raise ValueError('ADB snapshot FDT identity mismatch')
+    channels = fdt.get('diagnostic_channels')
+    if not isinstance(channels, dict) or channels.get('schema_version') != 1 or \
+            channels.get('status') != 'OBSERVED_ONLY' or channels.get('fdt_sha256') != sha or \
+            channels.get('writable_marker_qualified') is not False:
+        raise ValueError('ADB diagnostic-channel evidence is missing, mismatched, or overqualified')
+    if channels.get('console_arguments') != ['tty0', 'ttyS0,921600n1'] or channels.get('stdout_path') is not None:
+        raise ValueError('ADB console-path observation differs from the recovery FDT')
+    serial = channels.get('serial_candidates')
+    if not isinstance(serial, list) or [(item.get('path'), item.get('reg')) for item in serial] != [
+            ('/serial@11002000', [dict(base=0x11002000, size=0x1000)]),
+            ('/serial@11003000', [dict(base=0x11003000, size=0x1000)])] or \
+            any(item.get('compatible') != ['mediatek,mt6577-uart'] or
+                item.get('clock_names') != ['baud', 'bus'] or
+                item.get('status_property_present') is not False or
+                item.get('pinctrl_properties') != [] for item in serial) or \
+            channels.get('serial_aliases') != {}:
+        raise ValueError('ADB serial candidates differ from the observed MT6853 FDT')
+    pstore = channels.get('mediatek_pstore')
+    if not isinstance(pstore, list) or len(pstore) != 1 or pstore[0].get('reg') != [
+            dict(base=0x4d010000, size=0xe0000)] or pstore[0].get('no_map') is not True:
+        raise ValueError('ADB pstore reservation differs from the observed FDT')
     capture = snapshot.get('capture', {})
     if not isinstance(capture, dict): raise ValueError('ADB snapshot capture metadata must be an object')
     if capture.get('bootmode') != 'recovery' or capture.get('product_device') != 'cannon' or \
@@ -180,6 +201,8 @@ def validate_adb_snapshot(snapshot, observed_fdt=None):
     if observed_fdt is not None:
         if digest(observed_fdt) != sha or len(observed_fdt) != fdt['bytes'] or extract_fdt(observed_fdt) != hardware:
             raise ValueError('provided recovery FDT differs from recorded ADB snapshot')
+        if summarize_diagnostic_channels(observed_fdt) != channels:
+            raise ValueError('provided recovery FDT diagnostic channels differ from their record')
     ram = snapshot.get('proc_iomem_system_ram', [])
     if not isinstance(ram, list) or not ram:
         raise ValueError('ADB snapshot lacks positive /proc/iomem RAM ranges')
@@ -241,6 +264,7 @@ def validate_adb_snapshot(snapshot, observed_fdt=None):
                 linux_clocksource=timer['current_clocksource'],
                 timer_counter_frequency_measured=False,
                 gic_linux_irq_observations=snapshot.get('linux_gic_irq_observations', []),
+                diagnostic_channels=channels,
                 capture=capture, fdt=fdt, system_ram_intervals=ram,
                 linux_cpu=cpu, linux_timer=timer,
                 blockers=['LK entry registers and physical placements are not observed',
@@ -347,6 +371,74 @@ def extract_fdt(blob):
                 timer_frequency_fdt=int.from_bytes(timer['clock-frequency'], 'big'),
                 timer_interrupts=cells(timer['interrupts']),
                 psci_method=nodes['/psci']['method'].rstrip(b'\0').decode())
+
+
+def summarize_diagnostic_channels(blob):
+    """Record candidate output paths from an FDT; never treats them as writable/qualified."""
+    nodes, _ = fdt_nodes(blob)
+    root = nodes['/']
+    scalar = lambda props, key, default: int.from_bytes(props.get(key, struct.pack('>I', default)), 'big')
+    ac, sc = scalar(root, '#address-cells', 2), scalar(root, '#size-cells', 1)
+    chosen = nodes.get('/chosen', {})
+    bootargs = chosen.get('bootargs', b'').rstrip(b'\0').decode('ascii', 'replace')
+    console_args = re.findall(r'(?:^|\s)console=([^\s]+)', bootargs)
+    serial, pstore = [], []
+    for path, props in nodes.items():
+        compatible = props.get('compatible', b'').rstrip(b'\0').decode('ascii', 'replace').split('\0')
+        parent = nodes.get(path.rsplit('/', 1)[0] or '/', {})
+        if 'mediatek,mt6577-uart' in compatible and 'reg' in props:
+            pac, psc = scalar(parent, '#address-cells', ac), scalar(parent, '#size-cells', sc)
+            serial.append(dict(path=path, compatible=compatible,
+                               reg=ranges(props['reg'], pac, psc),
+                               clock_names=props.get('clock-names', b'').rstrip(b'\0').decode('ascii', 'replace').split('\0') if props.get('clock-names') else [],
+                               status=props.get('status', b'').rstrip(b'\0').decode('ascii', 'replace') or None,
+                               status_property_present='status' in props,
+                               pinctrl_properties=sorted(k for k in props if k.startswith('pinctrl'))))
+        if path.startswith('/reserved-memory/') and props.get('compatible') == b'mediatek,pstore\0' and 'reg' in props:
+            rac, rsc = scalar(parent, '#address-cells', ac), scalar(parent, '#size-cells', sc)
+            pstore.append(dict(path=path, compatible='mediatek,pstore',
+                               reg=ranges(props['reg'], rac, rsc),
+                               no_map='no-map' in props))
+    aliases = nodes.get('/aliases', {})
+    return dict(schema_version=1, status='OBSERVED_ONLY', fdt_sha256=digest(blob),
+                console_arguments=console_args,
+                stdout_path=chosen.get('stdout-path', b'').rstrip(b'\0').decode('ascii', 'replace') or None,
+                serial_candidates=serial,
+                serial_aliases={k: v.rstrip(b'\0').decode('ascii', 'replace')
+                                for k, v in aliases.items() if 'serial' in k.lower() or 'uart' in k.lower()},
+                mediatek_pstore=pstore,
+                writable_marker_qualified=False)
+
+
+def marker_readiness(channels, *, fastboot_fetch_supported):
+    """Conservative design decision based on FDT candidates and read-only fetch result."""
+    if not isinstance(channels, dict) or channels.get('schema_version') != 1 or \
+            channels.get('status') != 'OBSERVED_ONLY' or channels.get('writable_marker_qualified') is not False:
+        raise ValueError('diagnostic channel evidence must remain observation-only')
+    if type(fastboot_fetch_supported) is not bool:
+        raise ValueError('Fastboot fetch status must be boolean')
+    serial = channels.get('serial_candidates')
+    if not isinstance(serial, list) or [(item.get('path'), item.get('reg')) for item in serial] != [
+            ('/serial@11002000', [dict(base=0x11002000, size=0x1000)]),
+            ('/serial@11003000', [dict(base=0x11003000, size=0x1000)])] or \
+            channels.get('stdout_path') is not None or channels.get('serial_aliases') != {}:
+        raise ValueError('UART output path is not a verified recovery-FDT candidate')
+    pstore = channels.get('mediatek_pstore')
+    if not isinstance(pstore, list) or len(pstore) != 1 or pstore[0].get('no_map') is not True or \
+            pstore[0].get('reg') != [dict(base=0x4d010000, size=0xe0000)]:
+        raise ValueError('pstore cannot be excluded from marker scratch use')
+    return dict(status='BLOCKED', marker_write_enabled=False,
+                candidate='FDT-described MediaTek UART console; no register writes are enabled',
+                proposed_text_protocol='CN-SHIM:v1:<stage>\\r\\n',
+                console_arguments=channels.get('console_arguments', []),
+                serial_candidates=channels.get('serial_candidates', []),
+                pstore_reuse_allowed=False, fastboot_partition_fetch_supported=fastboot_fetch_supported,
+                ram_readback_supported=False,
+                blockers=['physical UART TX/RX/GND pin mapping and adapter capture are unconfirmed',
+                          'ttyS0-to-FDT-node mapping and MT6853 UART register/clock initialization are not qualified for the shim',
+                          'the mediatek,pstore range is reserved/no-map and is not an approved scratch marker area',
+                          'no RAM readback interface is confirmed'] +
+                         ([] if fastboot_fetch_supported else ['Fastboot fetch is unsupported; no RAM readback path is confirmed']))
 
 
 def adt_node(name, properties=None, children=()):
@@ -668,6 +760,8 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
                                            observed_fdt.read_bytes() if observed_fdt is not None else None)
     fastboot_observation = json.loads(bounded(root, paths['fastboot_observation']).read_text())
     fastboot_report = validate_fastboot_observation(fastboot_observation)
+    marker = marker_readiness(linux_snapshot['diagnostic_channels'],
+                              fastboot_fetch_supported=fastboot_report['fetch_supported'])
     from firmware_evidence import load_record
     firmware_report = load_record(bounded(root, paths['stock_firmware']))
     adt_cfg, memory_cfg, lk_cfg = [tomllib.loads(bounded(root, paths[k]).read_text()) for k in ('adt', 'memory', 'lk')]
@@ -698,6 +792,7 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
                   adb_snapshot=linux_snapshot, adb_snapshot_fdt_checked=observed_fdt is not None,
                   fastboot_observation=fastboot_report,
                   stock_firmware=firmware_report,
+                  diagnostic_marker=marker,
                   inputs=dict(native_sha256=kernel_info.get('native_sha256') if kernel_info else None,
                               kernel_entry_va=kernel_info.get('entry_va') if kernel_info else None,
                               shim_sha256=digest(shim_image) if shim_image is not None else None,

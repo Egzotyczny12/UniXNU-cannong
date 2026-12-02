@@ -473,6 +473,71 @@
         4
       ],
       "psci_method": "smc"
+    },
+    "diagnostic_channels": {
+      "schema_version": 1,
+      "status": "OBSERVED_ONLY",
+      "fdt_sha256": "5d3ea5c763c0cd65196766d74dcfe43374ada0879be719316b7e02775d40ec1a",
+      "console_arguments": [
+        "tty0",
+        "ttyS0,921600n1"
+      ],
+      "stdout_path": null,
+      "serial_candidates": [
+        {
+          "path": "/serial@11002000",
+          "compatible": [
+            "mediatek,mt6577-uart"
+          ],
+          "reg": [
+            {
+              "base": 285220864,
+              "size": 4096
+            }
+          ],
+          "clock_names": [
+            "baud",
+            "bus"
+          ],
+          "status": null,
+          "status_property_present": false,
+          "pinctrl_properties": []
+        },
+        {
+          "path": "/serial@11003000",
+          "compatible": [
+            "mediatek,mt6577-uart"
+          ],
+          "reg": [
+            {
+              "base": 285224960,
+              "size": 4096
+            }
+          ],
+          "clock_names": [
+            "baud",
+            "bus"
+          ],
+          "status": null,
+          "status_property_present": false,
+          "pinctrl_properties": []
+        }
+      ],
+      "serial_aliases": {},
+      "mediatek_pstore": [
+        {
+          "path": "/reserved-memory/mblock-18-pstore",
+          "compatible": "mediatek,pstore",
+          "reg": [
+            {
+              "base": 1291911168,
+              "size": 917504
+            }
+          ],
+          "no_map": true
+        }
+      ],
+      "writable_marker_qualified": false
     }
   },
   "proc_iomem_system_ram": [

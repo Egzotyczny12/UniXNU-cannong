@@ -69,7 +69,7 @@ odzyskiwania ani runtime'owych rezerwacji/mblock. Wartość 13 MHz w bazowym FDT
 nie jest pomiarem licznika. Androidowe adresy i rozmiary nie są kontraktem
 LK → shim → XNU. `jump_authorized` musi pozostać `false`.
 
-## Relokacje i granica testu shima
+## Relokacje, SMC i marker shima
 
 Plikowy `__TEXT` VMA kernela z artefaktu `46735861196` jest równy
 `VM_KERNEL_LINK_ADDRESS` (`0xfffffff007004000`), ale nie dowodzi runtime
@@ -79,7 +79,21 @@ potwierdzonym runtime slide 0 wpisy `LC_DYSYMTAB` typu `ARM64_RELOC_UNSIGNED`,
 8 bajtów, nie wymagają przeliczenia. Nieznany runtime slide i każdy slide
 niezerowy pozostają niezakwalifikowane.
 
+Dezasemblacja Thumb wykazała osiem `SMC #0` pod offsetami `0x25e74`, `0x25e8a`,
+`0x25eac`, `0x25ec4`, `0x25eda`, `0x25ef0`, `0x25f08` i `0x3bf0e`. Przy pierwszych
+siedmiu `r0` jest ustawiane na `0x82000120`; ostatnie wywołanie jest generycznym
+helperem, którego sprawdzony caller przekazuje `0x82000115`. Nie ustala to celu
+tych usług ani związku z końcowym skokiem; nie potwierdza PSCI, przejścia EL ani
+końcowych argumentów wejściowych. Napisy `lk_jump64`, `boot_linux` i
+`disable wdt, l2, cache, mmu` nie wystarczają do przypisania instrukcji skoku.
+
 Shim jest budowany, lecz `cannong_handoff_ready` pozostaje zerem, a diagnostyka
-trafia tylko do BSS. Przed RAM-only próbą trzeba potwierdzić bezpieczną metodę
-załadowania/odzyskania, kontrakt wejścia LK, obszar RAM i sposób odczytu
-markera. Szczegóły są w [`boot-preparation.md`](boot-preparation.md).
+trafia tylko do BSS. Recovery FDT daje kandydata UART: `console=ttyS0,921600n1`
+oraz węzły `mediatek,mt6577-uart` pod `0x11002000` i `0x11003000`; brak
+`stdout-path` i aliasu serial, więc mapowanie `ttyS0` pozostaje niepewne. Nie
+potwierdzono pinów ani nie ma writer-a UART w shimie. Proponowany tekstowy
+marker `CN-SHIM:v1:<stage>` może iść tą konsolą dopiero po kwalifikacji
+mapowania, clocków i TX. Blok `mediatek,pstore` (`0x4d010000`, `0xe0000`,
+`no-map`) jest już zarezerwowany i nie jest scratch. Fastboot `fetch` nie
+działa, więc odczyt RAM po resecie też nie jest dostępny. Szczegóły są w
+[`boot-preparation.md`](boot-preparation.md).

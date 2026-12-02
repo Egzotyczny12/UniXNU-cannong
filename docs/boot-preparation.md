@@ -221,6 +221,18 @@ level, `x0`–`x3`, final MMU/cache state, watchdog/L2 sequence, or PSCI call.
 The nearby text `disable wdt, l2, cache, mmu` is not evidence that those
 operations execute at the final handoff.
 
+Further Thumb disassembly found `SMC #0` instructions at raw offsets
+`0x25e74`, `0x25e8a`, `0x25eac`, `0x25ec4`, `0x25eda`, `0x25ef0`, `0x25f08`
+and `0x3bf0e`. The first seven are preceded by construction of `r0=0x82000120`;
+the last is in a generic SMC helper whose inspected caller passes
+`r0=0x82000115`. These are real secure-monitor instructions in LK code, but
+their service purpose and reachability from the final Linux jump are not
+established. They do not prove a PSCI call or an EL transition. The strings
+`lk_jump64`, `boot_linux` and `disable wdt, l2, cache, mmu` have no verified
+control-flow link to a final branch in this stripped raw image. Exact final
+entry address, `x0`–`x3`, EL and final SCTLR/cache/watchdog operations remain
+unknown.
+
 The shim can be built as an ELF, checks for EL1 with MMU/I-cache/D-cache off,
 then keeps `cannong_handoff_ready=0` and parks. Its current diagnostic buffer
 is only in shim BSS; it has no UART or externally readable marker. A shim-only
@@ -228,6 +240,18 @@ RAM test therefore still needs a verified non-writing RAM launch/recovery
 method, confirmed LK entry state and placement/ownership, plus a safe way to
 observe a marker (for example a qualified UART path or documented RAM readback).
 No phone test or jump was performed; `jump_authorized` remains false.
+
+The recovery FDT does provide a **candidate** UART console: `bootargs` has
+`console=ttyS0,921600n1`; two `mediatek,mt6577-uart` nodes describe
+`0x11002000..0x11002fff` and `0x11003000..0x11003fff`, with `baud`/`bus`
+clock names. It has no serial alias or `stdout-path`, so `ttyS0` is not mapped
+to a node here. The shim has no MTK UART writer, and pin routing/adapter capture
+is unconfirmed. The practical marker design is an ASCII `CN-SHIM:v1:<stage>`
+line on that UART after its mapping, clocks and TX path are qualified; no MMIO
+writer is enabled yet. The FDT's `mediatek,pstore` block at `0x4d010000` of
+size `0xe0000` is `no-map`, already reserved for pstore, and is explicitly
+excluded as scratch. Fastboot `fetch` is unsupported, so no RAM readback route
+is confirmed. The preparation report now records this marker gate separately.
 
 The offline workflow for commit `93c2691` passed, including shim build and
 kernel binding. Its report still has `hardware_qualified=false`,

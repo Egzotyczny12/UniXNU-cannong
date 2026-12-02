@@ -101,6 +101,25 @@ class AdbObservationTests(unittest.TestCase):
         self.assertFalse(report['build_metadata_consistent'])
         self.assertFalse(report['timer_counter_frequency_measured'])
         self.assertFalse(self.snapshot['lk_handoff_qualified'])
+        channels = report['diagnostic_channels']
+        self.assertEqual(channels['console_arguments'], ['tty0', 'ttyS0,921600n1'])
+        self.assertEqual(channels['serial_candidates'][0]['path'], '/serial@11002000')
+        marker = boot.marker_readiness(channels, fastboot_fetch_supported=False)
+        self.assertEqual(marker['status'], 'BLOCKED')
+        self.assertFalse(marker['marker_write_enabled'])
+        self.assertEqual(marker['proposed_text_protocol'], 'CN-SHIM:v1:<stage>\\r\\n')
+        self.assertFalse(marker['pstore_reuse_allowed'])
+        self.assertFalse(marker['fastboot_partition_fetch_supported'])
+        self.assertFalse(marker['ram_readback_supported'])
+
+    def test_marker_evidence_cannot_be_promoted_to_a_writable_path(self):
+        bad = copy.deepcopy(self.snapshot)
+        bad['fdt']['diagnostic_channels']['writable_marker_qualified'] = True
+        with self.assertRaisesRegex(ValueError, 'overqualified'):
+            boot.validate_adb_snapshot(bad)
+        channels = self.snapshot['fdt']['diagnostic_channels']
+        with self.assertRaisesRegex(ValueError, 'observation-only'):
+            boot.marker_readiness({**channels, 'status': 'READY'}, fastboot_fetch_supported=False)
 
     def test_optional_fdt_input_must_match_snapshot_digest_and_structure(self):
         with self.assertRaisesRegex(ValueError, 'differs from recorded'):
@@ -326,6 +345,9 @@ class PreparationTests(unittest.TestCase):
             self.assertFalse(result['stock_firmware']['jump_authorized'])
             self.assertTrue(result['stock_firmware']['stock_fdt_matches_prebuilt'])
             self.assertEqual(result['readiness']['status'], 'BLOCKED')
+            self.assertEqual(result['diagnostic_marker']['status'], 'BLOCKED')
+            self.assertFalse(result['diagnostic_marker']['marker_write_enabled'])
+            self.assertIn('ttyS0,921600n1', result['diagnostic_marker']['console_arguments'])
             ready = {item['id'] for item in result['readiness']['conditions'] if item['status'] == 'READY'}
             self.assertIn('adt_structure', ready)
             self.assertNotIn('xnu_handoff', ready)
