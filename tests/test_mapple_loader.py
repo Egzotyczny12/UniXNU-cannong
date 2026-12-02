@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import struct
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,6 +47,34 @@ def native_with_thread_starts(size=0):
 
 
 class PayloadTests(unittest.TestCase):
+    def test_cannong_adapter_passes_entry_state_and_guards_fdt(self):
+        (ROOT / 'out').mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=ROOT / 'out') as tmp:
+            work = Path(tmp)
+            (work / 'start.S').write_text(
+                '2:\tmov\tx0, x19\n\tbl\tshim_main\n')
+            (work / 'loader.c').write_text(
+                '#include "cannong_payload.h"\n'
+                '_Static_assert(__builtin_offsetof(struct boot_args, CommandLine) == 108, "boot_args layout");\n'
+                'const char *loader_boot(uintptr_t dtb)\n{\n\tuint64_t rd_start, rd_end;\n')
+
+            mapple.adapt_cannong_sources(work)
+            start = (work / 'start.S').read_text()
+            loader = (work / 'loader.c').read_text()
+            self.assertIn('mrs\tx1, CurrentEL', start)
+            self.assertIn('mrs\tx2, sctlr_el1', start)
+            self.assertIn('mrs\tx3, mpidr_el1', start)
+            self.assertIn('bootFlags) == 720', loader)
+            self.assertIn('if (!cannong_fdt_validate(dtb, 0))', loader)
+
+    def test_cannong_adapter_fails_closed_on_unpinned_source(self):
+        (ROOT / 'out').mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=ROOT / 'out') as tmp:
+            work = Path(tmp)
+            (work / 'start.S').write_text('unrecognized start sequence\n')
+            with self.assertRaisesRegex(ValueError, 'entry sequence differs'):
+                mapple.adapt_cannong_sources(work)
+
     def test_exact_upstream_layout_and_segment_round_trip(self):
         data = native()
         payload, info = mapple.stage(data, '-v keepsyms=1')

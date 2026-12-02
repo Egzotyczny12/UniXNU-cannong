@@ -20,7 +20,10 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from boot_preparation import prepare
 CONFIG = ROOT / 'loader/mapple/loader.toml'
 SOURCES = ('start.S', 'loader.c', 'fdt.c', 'identity.c', 'console.h', 'fdt.h',
-           'loader.h', 'identity.h', 'shim.ld', 'cannong_payload.h')
+           'loader.h', 'identity.h', 'shim.ld', 'cannong_payload.h',
+           'cannong_context.h', 'cannong_fdt.h', 'cannong_context.c', 'cannong_fdt.c')
+LOCAL_SOURCES = {'cannong_payload.h', 'cannong_context.h', 'cannong_fdt.h',
+                 'cannong_context.c', 'cannong_fdt.c'}
 HEADER = struct.Struct('<8sII7Q608s')
 SEGMENT = struct.Struct('<4Q')
 
@@ -290,6 +293,41 @@ def elf_audit(path, *, allow_header_absolute=False):
     return symbols
 
 
+def adapt_cannong_sources(work):
+    """Pass LK entry state into the C shim and assert the XNU boot_args ABI."""
+    start = work / 'start.S'
+    source = start.read_text()
+    old = '2:\tmov\tx0, x19\n\tbl\tshim_main\n'
+    new = ('2:\tmrs\tx1, CurrentEL\n'
+           '\tmrs\tx2, sctlr_el1\n'
+           '\tmrs\tx3, mpidr_el1\n'
+           '\tmov\tx0, x19\n'
+           '\tbl\tshim_main\n')
+    if source.count(old) != 1:
+        raise ValueError('pinned shim entry sequence differs; context ABI not applied')
+    start.write_text(source.replace(old, new))
+
+    loader = work / 'loader.c'
+    source = loader.read_text()
+    include = '#include "cannong_payload.h"\n'
+    if source.count(include) != 1:
+        raise ValueError('pinned loader payload include differs')
+    source = source.replace(include, include + '#include "cannong_fdt.h"\n')
+    old = '_Static_assert(__builtin_offsetof(struct boot_args, CommandLine) == 108, "boot_args layout");\n'
+    new = old + '_Static_assert(__builtin_offsetof(struct boot_args, bootFlags) == 720, "bootFlags ABI offset");\n'
+    if source.count(old) != 1:
+        raise ValueError('pinned boot_args declaration differs; ABI assertion not applied')
+    source = source.replace(old, new)
+    old = 'const char *loader_boot(uintptr_t dtb)\n{\n\tuint64_t rd_start, rd_end;\n'
+    new = ('const char *loader_boot(uintptr_t dtb)\n{\n'
+           '\tif (!cannong_fdt_validate(dtb, 0))\n'
+           '\t\treturn "invalid shim FDT";\n'
+           '\tuint64_t rd_start, rd_end;\n')
+    if source.count(old) != 1:
+        raise ValueError('pinned loader entry differs; FDT guard not applied')
+    loader.write_text(source.replace(old, new))
+
+
 def build(out, config):
     upstream = ROOT / 'external/mapple_loader'
     revision = subprocess.check_output(['git', '-C', upstream, 'rev-parse', 'HEAD'], text=True).strip()
@@ -302,8 +340,7 @@ def build(out, config):
         shutil.rmtree(work)
     work.mkdir(parents=True)
     for name in SOURCES:
-        source = ROOT / 'loader/mapple/cannong_payload.h' if name == 'cannong_payload.h' \
-            else upstream / 'shim' / name
+        source = ROOT / 'loader/mapple' / name if name in LOCAL_SOURCES else upstream / 'shim' / name
         shutil.copyfile(source, work / name)
     shutil.copyfile(ROOT / 'loader/mapple/cannong.c', work / 'cannong.c')
     run(['git', 'init', '-q', work])
@@ -311,13 +348,15 @@ def build(out, config):
     run(['git', '-C', work, 'apply', '--check', patch])
     run(['git', '-C', work, 'apply', patch])
     run(['git', '-C', work, 'apply', '--reverse', '--check', patch])
+    adapt_cannong_sources(work)
     cc = os.environ.get('CC', 'clang')
     lld = os.environ.get('LLD', 'ld.lld')
     flags = ['--target=aarch64-none-elf', '-O2', '-ffreestanding', '-nostdlib',
              '-fno-builtin', '-fno-pic', '-mgeneral-regs-only', '-mstrict-align',
              '-fno-stack-protector', '-Wall', '-Wextra', '-Werror', '-DCANNONG_SHIM=1']
     objects = []
-    for name in ('start.S', 'cannong.c', 'loader.c', 'fdt.c', 'identity.c'):
+    for name in ('start.S', 'cannong.c', 'cannong_context.c', 'cannong_fdt.c',
+                 'loader.c', 'fdt.c', 'identity.c'):
         obj = work / (Path(name).stem + '.o')
         run([cc, *flags, '-c', work / name, '-o', obj])
         elf_audit(obj, allow_header_absolute=name == 'start.S')
@@ -339,7 +378,8 @@ def build(out, config):
                 image_sha256=sha(image.read_bytes()), image_bytes=size,
                 linked_upstream_loader=True, unresolved_elf_symbols=False,
                 absolute_c_relocations=False, handoff_enabled=False,
-                compiled_sources=['start.S', 'cannong.c', 'loader.c', 'fdt.c', 'identity.c'])
+                compiled_sources=['start.S', 'cannong.c', 'cannong_context.c', 'cannong_fdt.c',
+                                  'loader.c', 'fdt.c', 'identity.c'])
 
 
 def main():

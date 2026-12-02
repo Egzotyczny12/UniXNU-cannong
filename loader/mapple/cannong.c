@@ -6,10 +6,12 @@
 #include <stdint.h>
 #include "console.h"
 #include "loader.h"
+#include "cannong_context.h"
 
 volatile uint32_t *con_fb;
 volatile uint32_t cannong_handoff_ready; /* BSS = 0; never enabled by this stage. */
 volatile char cannong_diagnostic[1024];
+volatile struct cannong_entry_context cannong_entry;
 static unsigned diagnostic_at;
 
 static void append(const char *s)
@@ -40,13 +42,28 @@ static void __attribute__((noreturn)) halt(void)
 void exc_handler(uint64_t slot, uint64_t *regs)
 { con_hex("exception", slot); con_hex("x30", regs[29]); halt(); }
 void secondary_main(uint64_t idx) { (void)idx; halt(); }
-void shim_main(uint64_t dtb)
+void shim_main(uint64_t entry_x0, uint64_t current_el, uint64_t sctlr_el1,
+               uint64_t mpidr_el1)
 {
     con_str("cannong", "MT6853 / native XNU 8796.141.3 integration only");
+    const char *context_error = cannong_capture_entry_context(
+        &cannong_entry, entry_x0, current_el, sctlr_el1, mpidr_el1);
+    con_hex("entry_x0_candidate", cannong_entry.entry_x0_candidate);
+    con_hex("CurrentEL", cannong_entry.current_el);
+    con_hex("SCTLR_EL1", cannong_entry.sctlr_el1);
+    con_hex("MPIDR_EL1", cannong_entry.mpidr_el1);
+    if (context_error)
+        con_str("entry_context", context_error);
+    else {
+        con_hex("candidate_FDT_bytes", cannong_entry.fdt_total_size);
+        con_str("entry_context", "candidate FDT validated; LK contract remains unqualified");
+    }
     const char *why = "handoff disabled: qualify LK, ADT, RAM and watchdog first";
     /* Keep the actual upstream loader linked and visible in the ELF. There
      * is no code path in this build that sets this volatile gate to one. */
-    if (cannong_handoff_ready == 1) why = loader_boot(dtb);
+    if (cannong_entry.status == CANNONG_CONTEXT_FDT_CANDIDATE_VALID &&
+        cannong_handoff_ready == 1)
+        why = loader_boot(entry_x0);
     con_str("STOP", why);
     halt();
 }

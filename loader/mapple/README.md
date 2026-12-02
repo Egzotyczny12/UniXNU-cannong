@@ -17,7 +17,8 @@ python3 scripts/mapple-loader.py --unixnu-root ../UniXNU
 Needs Python 3.11+, Clang with `aarch64-none-elf` and `ld.lld` (or `LLD=/path/to/ld.lld`).
 The build checks the pinned, clean upstream source, copies only the needed
 shim files into ignored `out/mapple/work`, verifies/applies the device patch,
-and compiles `start.S`, `loader.c`, `fdt.c`, `identity.c` and `cannong.c`.
+and compiles `start.S`, `loader.c`, `fdt.c`, `identity.c`, `cannong.c`,
+`cannong_context.c` and `cannong_fdt.c`.
 The input submodule stays unmodified. ARM64 ELF link/undefined-symbol checks,
 C absolute-relocation checks and the Linux arm64 Image header are audited.
 
@@ -52,8 +53,15 @@ these values before copying kernel memory. No incomplete Apple ADT is inserted i
 
 `cannong-shim.elf` and `cannong-shim.diagnostic-only` are build-verification
 outputs. No boot.img, Android chain, firmware package or flashing command is
-produced. The entry checks EL1 and disabled MMU/caches before EL1 setup;
-that is a required contract, not an observation of LK on this phone.
+produced. At entry, the shim records `x0`, `CurrentEL`, `SCTLR_EL1` and
+`MPIDR_EL1`; it labels `x0` only as a candidate FDT pointer. It validates the
+bounded serialized FDT structure before calling the upstream loader. This
+does not prove that the pointer is mapped/readable, that LK actually passes an
+FDT in `x0`, or that the captured EL/cache state matches the requirement.
+Those are runtime LK qualifications, not observations from the shim build.
+The host test exercises the same FDT/context validator used by the shim.
+The `boot_args` ABI assertion for `bootFlags` at byte offset 720 concerns a
+future XNU entry structure; it does not redefine shim-entry `x0`.
 `cannong_handoff_ready` remains zero with no enabling code path. Diagnostics
 go only into the shim's own BSS buffer; no framebuffer, UART, watchdog,
 pstore, storage, user data or MMIO implementation is claimed.
