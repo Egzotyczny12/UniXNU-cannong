@@ -87,6 +87,13 @@ tych usług ani związku z końcowym skokiem; nie potwierdza PSCI, przejścia EL
 końcowych argumentów wejściowych. Napisy `lk_jump64`, `boot_linux` i
 `disable wdt, l2, cache, mmu` nie wystarczają do przypisania instrukcji skoku.
 
+W surowym obrazie napisy `lk_jump64`, `boot_linux`, `[LK]jump to K64 %x` i
+`smc jump` są przy offsetach `0xa3228`, `0xa3234`, `0xa3638` i `0xa3650`.
+Dezasemblacja wymuszona jako Thumb w tych miejscach pokazuje tekst, nie funkcję
+wykonującą skok. W tym pozbawionym symboli obrazie nie udało się wiarygodnie
+powiązać tych napisów z końcowym `bx`/`blx` ani ustalić rejestru celu; końcowy
+transfer pozostaje poza granicą potwierdzonego dowodu.
+
 Shim jest budowany, lecz `cannong_handoff_ready` pozostaje zerem, a diagnostyka
 trafia tylko do BSS. Recovery FDT daje kandydata UART: `console=ttyS0,921600n1`
 oraz węzły `mediatek,mt6577-uart` pod `0x11002000` i `0x11003000`; brak

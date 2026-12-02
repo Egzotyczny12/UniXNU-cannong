@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from boot_preparation import prepare
 CONFIG = ROOT / 'loader/mapple/loader.toml'
 SOURCES = ('start.S', 'loader.c', 'fdt.c', 'identity.c', 'console.h', 'fdt.h',
-           'loader.h', 'identity.h', 'shim.ld')
+           'loader.h', 'identity.h', 'shim.ld', 'cannong_payload.h')
 HEADER = struct.Struct('<8sII7Q608s')
 SEGMENT = struct.Struct('<4Q')
 
@@ -302,7 +302,9 @@ def build(out, config):
         shutil.rmtree(work)
     work.mkdir(parents=True)
     for name in SOURCES:
-        shutil.copyfile(upstream / 'shim' / name, work / name)
+        source = ROOT / 'loader/mapple/cannong_payload.h' if name == 'cannong_payload.h' \
+            else upstream / 'shim' / name
+        shutil.copyfile(source, work / name)
     shutil.copyfile(ROOT / 'loader/mapple/cannong.c', work / 'cannong.c')
     run(['git', 'init', '-q', work])
     patch = ROOT / 'loader/mapple/patches/cannong-kernel-only.patch'

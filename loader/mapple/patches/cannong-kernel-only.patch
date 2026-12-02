@@ -19,10 +19,13 @@ diff --git a/console.h b/console.h
 diff --git a/loader.c b/loader.c
 --- a/loader.c
 +++ b/loader.c
-@@ -19,7 +19,12 @@
+@@ -19,7 +19,15 @@
  
  #define BOOT_LINE_LENGTH	608
  #define MAPPLE_PAYLOAD_LINE_OFF	0x1000	/* in the boot_args page, after struct boot_args */
++#ifdef CANNONG_SHIM
++#include "cannong_payload.h"
++#endif
 -#define PAGE_16K		0x4000UL
 +#ifdef CANNONG_SHIM
 +/* UniXNU native ARM64 kernel: 4 KiB pages, not Mapple's MT6781 16 KiB build. */
@@ -33,15 +36,18 @@ diff --git a/loader.c b/loader.c
  
  #ifdef MT6781_SHIM
  /* mp_mem4g (1 unless mp_mem4g=0): XNU's RAM starts at DRAM's start instead of the payload's phys_base, minus the holes
-@@ -123,11 +128,22 @@
+@@ -123,11 +131,25 @@
  		return "no initrd in /chosen";
  	con_hex2("INITRD", "lo=", rd_start, "hi=", rd_end);
  
 +#ifdef CANNONG_SHIM
-+	/* The host packer emits a non-runnable staging payload until ADT and RAM
-+	 * placement are reviewed. Never turn its unset fields into writes at PA 0. */
-+	if (rd_end <= rd_start || rd_end - rd_start < sizeof(struct payload))
-+		return "truncated payload";
++	/* LK handoff values are unqualified: inspect only within the declared initrd. */
++	if (rd_end <= rd_start || (rd_start & 7))
++		return "invalid initrd bounds/alignment";
++	const char *payload_error = cannong_payload_validate((const void *)rd_start,
++							       rd_end - rd_start);
++	if (payload_error)
++		return payload_error;
 +#endif
  	const struct payload *p = (const struct payload *)rd_start;
  	if (!magic_ok(p->magic))
@@ -56,7 +62,7 @@ diff --git a/loader.c b/loader.c
  
  	uint64_t pa_of_va_base;		/* pa = va + this */
  	con_hex2("PHYS", "base=", p->phys_base, "size=", p->mem_size);
-@@ -211,12 +227,14 @@
+@@ -211,12 +230,14 @@
  	ba->physBase = phys_base;
  	ba->memSize = mem_size;
  	ba->topOfKernelData = top;

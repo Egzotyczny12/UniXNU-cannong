@@ -58,6 +58,14 @@ that is a required contract, not an observation of LK on this phone.
 go only into the shim's own BSS buffer; no framebuffer, UART, watchdog,
 pstore, storage, user data or MMIO implementation is claimed.
 
+Before interpreting an initrd as `MAPPLEPL`, the cannong loader now checks
+its declared bounds/alignment, header/version, segment-table size, command-line
+termination, ADT extent, sorted/non-overlapping virtual segments and that the
+entry lies in file-backed segment data. This is format validation only: the
+staged payload still has no qualified ADT or physical placement, so it returns
+before copying or jumping. The host C test exercises the same validator used
+by the shim; no device input or address is fabricated.
+
 A first RAM-only shim check still needs a verified non-writing launch and
 recovery route, confirmed LK entry state and shim memory ownership, and an
 observable marker (qualified UART or documented RAM readback). The early
