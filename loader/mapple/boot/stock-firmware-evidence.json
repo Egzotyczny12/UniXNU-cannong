@@ -1,0 +1,394 @@
+{
+  "schema_version": 1,
+  "status": "OBSERVED_ONLY",
+  "jump_authorized": false,
+  "package": {
+    "device": "cannong",
+    "build_number": "V14.0.4.0.SJEMIXM",
+    "userdata_version": "20231020.0000.00",
+    "android_major": 12,
+    "package_date_tag": "2023-10-20",
+    "variant_basis": "package misc.txt, directory name, scatter and manifest; device-reported active build not verified"
+  },
+  "files": {
+    "lk.img": {
+      "present": true,
+      "size_bytes": 1635536,
+      "sha256": "dae42884f91962871e6d871872fdde0b729d1ca1595525e0b902dea49a14eb75",
+      "manifest_md5": "b24fe1298aa7b24067b46b679b1c16c2",
+      "manifest_md5_verified": true
+    },
+    "boot.img": {
+      "present": true,
+      "size_bytes": 67108864,
+      "sha256": "2139d8bd497f1a29efe39b83869c017709386b834604e5eead4e59f247a7e11e",
+      "manifest_md5": "07edc829703acc175518c0a6869bab01",
+      "manifest_md5_verified": true
+    },
+    "dtbo.img": {
+      "present": true,
+      "size_bytes": 82496,
+      "sha256": "947c174b512ef4e5362a1c227599ced91258d14c1f0130f2f5288fc28ddfa0b7",
+      "manifest_md5": "fc8b734a9a5fd362a3cbf1eacf039093",
+      "manifest_md5_verified": true
+    },
+    "recovery.img": {
+      "present": true,
+      "size_bytes": 134217728,
+      "sha256": "38138676fabccf3916a7fd36bfaa67d22a5ab3cdeb61f4a0b3285d207156ddfb",
+      "manifest_md5": "9ceaf0041477c278d2cf640909d01ec8",
+      "manifest_md5_verified": true
+    },
+    "preloader_cannong.bin": {
+      "present": true,
+      "size_bytes": 388584,
+      "sha256": "f951150b5b4a8e9a20a9a3d08547631567b8ac615655f5c59dfa9286fc85f0c9",
+      "manifest_md5": "38c082d3863f422735005bd330c118d9",
+      "manifest_md5_verified": true
+    }
+  },
+  "scatter": {
+    "source": "images/MT6853_Android_scatter.txt",
+    "layouts_present": [
+      "EMMC",
+      "UFS"
+    ],
+    "partitions": {
+      "preloader": [
+        {
+          "file_name": "preloader_cannong.bin",
+          "linear_start_addr": "0x0",
+          "partition_size": "0x80000",
+          "region": "EMMC_BOOT1_BOOT2",
+          "storage": "HW_STORAGE_EMMC"
+        },
+        {
+          "file_name": "preloader_cannong.bin",
+          "linear_start_addr": "0x0",
+          "partition_size": "0x80000",
+          "region": "UFS_LU0_LU1",
+          "storage": "HW_STORAGE_UFS"
+        }
+      ],
+      "recovery": [
+        {
+          "file_name": "recovery.img",
+          "linear_start_addr": "0x8000",
+          "partition_size": "0x8000000",
+          "region": "EMMC_USER",
+          "storage": "HW_STORAGE_EMMC"
+        },
+        {
+          "file_name": "recovery.img",
+          "linear_start_addr": "0x8000",
+          "partition_size": "0x8000000",
+          "region": "UFS_LU2",
+          "storage": "HW_STORAGE_UFS"
+        }
+      ],
+      "lk": [
+        {
+          "file_name": "lk.img",
+          "linear_start_addr": "0x38680000",
+          "partition_size": "0x800000",
+          "region": "EMMC_USER",
+          "storage": "HW_STORAGE_EMMC"
+        },
+        {
+          "file_name": "lk.img",
+          "linear_start_addr": "0x38680000",
+          "partition_size": "0x800000",
+          "region": "UFS_LU2",
+          "storage": "HW_STORAGE_UFS"
+        }
+      ],
+      "lk2": [
+        {
+          "file_name": "lk.img",
+          "linear_start_addr": "0x38e80000",
+          "partition_size": "0x800000",
+          "region": "EMMC_USER",
+          "storage": "HW_STORAGE_EMMC"
+        },
+        {
+          "file_name": "lk.img",
+          "linear_start_addr": "0x38e80000",
+          "partition_size": "0x800000",
+          "region": "UFS_LU2",
+          "storage": "HW_STORAGE_UFS"
+        }
+      ],
+      "boot": [
+        {
+          "file_name": "boot.img",
+          "linear_start_addr": "0x39680000",
+          "partition_size": "0x4000000",
+          "region": "EMMC_USER",
+          "storage": "HW_STORAGE_EMMC"
+        },
+        {
+          "file_name": "boot.img",
+          "linear_start_addr": "0x39680000",
+          "partition_size": "0x4000000",
+          "region": "UFS_LU2",
+          "storage": "HW_STORAGE_UFS"
+        }
+      ],
+      "dtbo": [
+        {
+          "file_name": "dtbo.img",
+          "linear_start_addr": "0x41680000",
+          "partition_size": "0x2000000",
+          "region": "EMMC_USER",
+          "storage": "HW_STORAGE_EMMC"
+        },
+        {
+          "file_name": "dtbo.img",
+          "linear_start_addr": "0x41680000",
+          "partition_size": "0x2000000",
+          "region": "UFS_LU2",
+          "storage": "HW_STORAGE_UFS"
+        }
+      ]
+    },
+    "interpretation": "storage offsets and flash sizes only; not RAM load or execution addresses"
+  },
+  "lk": {
+    "embedded_fdt_offset": 1466144,
+    "embedded_fdt_size": 165696,
+    "embedded_fdt_sha256": "7ac48e0610bb7224bf36ecd1b5f8a0d342718e0c3a755bc4d11ee8f6787711d7",
+    "entry_state_confirmed": false,
+    "runtime_load_or_entry_address_confirmed": false,
+    "el_mmu_cache_mpidr_register_state_confirmed": false,
+    "printable_string_markers": [
+      "mt_free_logo_from_mblock",
+      "mtk_wdt_doe_setup",
+      "wdt_check_exception",
+      "boot mode select",
+      "disable wdt, l2, cache, mmu",
+      "set_fdt_dramc",
+      "mboot_android_load_recoveryimg_hdr"
+    ],
+    "markers_not_found_in_printable_strings": [
+      "CNTFRQ",
+      "GICv3",
+      "redistributor",
+      "NVRAM",
+      "entropy"
+    ],
+    "string_scan_is_execution_proof": false,
+    "note": "LK image is proprietary raw data; embedded FDT does not prove which runtime tree or register state LK passes"
+  },
+  "boot": {
+    "header_version": 2,
+    "page_size": 2048,
+    "os_version_packed": 402653562,
+    "kernel_size": 17477357,
+    "kernel_addr": 1074266112,
+    "ramdisk_size": 1262265,
+    "ramdisk_addr": 1204289536,
+    "recovery_dtbo_size": 0,
+    "dtb_size": 165760,
+    "dtb_addr": 1271398400,
+    "dtb_offset": 18743296,
+    "embedded_fdt_sha256": "7ac48e0610bb7224bf36ecd1b5f8a0d342718e0c3a755bc4d11ee8f6787711d7",
+    "cmdline": "bootopt=64S3,32N2,64N2 buildvariant=user"
+  },
+  "recovery": {
+    "header_version": 2,
+    "page_size": 2048,
+    "kernel_size": 17477357,
+    "kernel_addr": 1074266112,
+    "ramdisk_size": 16012137,
+    "ramdisk_addr": 1204289536,
+    "recovery_dtbo_size": 78798,
+    "recovery_dtbo_offset": 33492992,
+    "dtb_size": 165760,
+    "dtb_addr": 1271398400,
+    "dtb_offset": 33572864,
+    "embedded_fdt_sha256": "7ac48e0610bb7224bf36ecd1b5f8a0d342718e0c3a755bc4d11ee8f6787711d7",
+    "recovery_overlay_fdt_sha256": "3a5e32ae450b0a9c1a4cc0f8713b53b6ed0643c77f90f9fad3323e02a1568ccf"
+  },
+  "dtbo": {
+    "table_version": 0,
+    "entry_count": 1,
+    "entry_size": 78734,
+    "embedded_fdt_sha256": "3a5e32ae450b0a9c1a4cc0f8713b53b6ed0643c77f90f9fad3323e02a1568ccf",
+    "model": "CANNON",
+    "compatible": ["mediatek,MT6853"],
+    "fragment_nodes": 361,
+    "fragment_target_properties": 65,
+    "fragment_target_values": [4294967295],
+    "fragments_without_target": 296,
+    "symbols_properties": 124,
+    "fixups_properties": 62,
+    "local_fixups_properties": 0,
+    "merge_or_target_resolution_verified": false
+  },
+  "stock_fdt": {
+    "model": "MT6853",
+    "compatible": [
+      "mediatek,MT6853"
+    ],
+    "memory": [
+      {
+        "base": 1073741824,
+        "size": 1046499328
+      }
+    ],
+    "fixed_reservations": [],
+    "dynamic_reservations": [
+      {
+        "name": "/reserved-memory/reserve-memory-ssmr",
+        "size": 4096,
+        "alignment": 4096
+      },
+      {
+        "name": "/reserved-memory/zmc-default",
+        "size": 889192448,
+        "alignment": 16777216
+      },
+      {
+        "name": "/reserved-memory/ion-carveout-heap",
+        "size": 49152,
+        "alignment": 4096
+      },
+      {
+        "name": "/reserved-memory/consys-reserve-memory",
+        "size": 4194304,
+        "alignment": 16777216
+      },
+      {
+        "name": "/reserved-memory/wifi-reserve-memory",
+        "size": 6291456,
+        "alignment": 16777216
+      },
+      {
+        "name": "/reserved-memory/reserve-memory-adsp_share",
+        "size": 16777216,
+        "alignment": 65536
+      },
+      {
+        "name": "/reserved-memory/reserve-memory-scp_share",
+        "size": 3145728,
+        "alignment": 16777216
+      },
+      {
+        "name": "/reserved-memory/reserve-memory-sspm_share",
+        "size": 5308416,
+        "alignment": 65536
+      },
+      {
+        "name": "/reserved-memory/reserve-memory-mcupm_share",
+        "size": 6356992,
+        "alignment": 65536
+      }
+    ],
+    "mblock_info_present": false,
+    "cpu_count": 8,
+    "cpu_compatible": [
+      "arm,cortex-a55",
+      "arm,cortex-a76"
+    ],
+    "gic_count": 1,
+    "gic_compatible": [
+      "arm,gic-v3"
+    ],
+    "gic_reg": [
+      {
+        "base": 201326592,
+        "size": 262144
+      },
+      {
+        "base": 201588736,
+        "size": 2097152
+      },
+      {
+        "base": 206820968,
+        "size": 256
+      }
+    ],
+    "gic_redistributor_regions": [
+      1
+    ],
+    "timer_count": 1,
+    "timer_clock_frequency_fdt": [
+      13000000
+    ],
+    "psci_method": "smc",
+    "chosen_bootargs_present": true,
+    "chosen_initrd_properties": [],
+    "chosen_kaslr_seed_bytes": 8,
+    "fdt_reservation_map_entries": 0,
+    "sha256": "7ac48e0610bb7224bf36ecd1b5f8a0d342718e0c3a755bc4d11ee8f6787711d7"
+  },
+  "comparisons": {
+    "prebuilt_dtb_image_sha256": "fe994867646f919ec3723b1a6622094d05ec7aba9a4422df70b126fcbbddb6db",
+    "prebuilt_dtb_fdt_sha256": "7ac48e0610bb7224bf36ecd1b5f8a0d342718e0c3a755bc4d11ee8f6787711d7",
+    "prebuilt_dtbo_image_sha256": "7b552d036f41921d2f6b57bae4d4dc6174140a66ceb671011210fead8d90d308",
+    "prebuilt_dtbo_fdt_sha256": "3a5e32ae450b0a9c1a4cc0f8713b53b6ed0643c77f90f9fad3323e02a1568ccf",
+    "active_fdt": {
+      "fdt_sha256": "6adcd54ba713edf2a0fe123274fd2164547f39541f38dfb6c031381ad9b8b17e",
+      "model": "MT6853T",
+      "memory": [
+        {
+          "base": 1073741824,
+          "size": 4294967296
+        }
+      ],
+      "fixed_reservations": 21,
+      "dynamic_reservations": 11,
+      "recovery_initrd": {
+        "start": 1204289536,
+        "end_exclusive": 1230884834,
+        "property_bytes": 4
+      }
+    },
+    "adb_recovery_fdt": {
+      "fdt_sha256": "5d3ea5c763c0cd65196766d74dcfe43374ada0879be719316b7e02775d40ec1a",
+      "model": "MT6853T",
+      "memory": [
+        {
+          "base": 1073741824,
+          "size": 4294967296
+        }
+      ],
+      "fixed_reservations": 21,
+      "dynamic_reservations": 11,
+      "initrd": {
+        "start": 1204289536,
+        "end_exclusive": 1240998919,
+        "property_bytes": 4
+      },
+      "mblock_allocations": {
+        "kernel_addr_mb": {
+          "base": 1074266112,
+          "size": 130023424
+        },
+        "dtb_kernel_addr_mb": {
+          "base": 1271398400,
+          "size": 524288
+        },
+        "ramdisk_addr_mb": {
+          "base": 1204289536,
+          "size": 67108864
+        }
+      }
+    }
+  },
+  "remaining_blockers": [
+    "LK runtime entry address, EL, MMU/cache state and MPIDR are not captured",
+    "LK-to-shim DTB/initrd arguments and ownership lifetime are unconfirmed",
+    "stock base DTB 1-GiB memory map differs from active recovery FDT 4-GiB map; reconcile boot-stage fixups and reserved ranges",
+    "stock base DTB has nine size-only dynamic reservations with no final addresses; no mblock_info",
+    "GIC register tuples in static FDT do not prove runtime access, redistributor mapping/stride, routing or interrupt polarity for XNU",
+    "13-MHz FDT timer clock-frequency is not a measurement of CNTFRQ/timebase at handoff",
+    "watchdog, NVRAM/entropy, recovery paths and memory allocator state are not proven by static images",
+    "Android recovery initrd range in ADB FDT does not match the boot header ramdisk_size; its meaning/lifetime is unresolved"
+  ],
+  "scope_checks": {
+    "partition_images_copied_to_repo": false,
+    "super_or_userdata_inspected": false,
+    "device_modified_or_tested": false
+  }
+}

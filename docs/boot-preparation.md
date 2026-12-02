@@ -196,12 +196,14 @@ architectural counter frequency.
 It also reports Fastboot partition metadata separately from ADT facts. No
 images or device identifier/unlock token are stored in the repository.
 
-## Stock images needed after Fastboot fetch denial
+## Stock firmware static analysis
 
-Provide partition images extracted from the exact stock `cannong` firmware
-build matching the phone: `lk.img`, `lk2.img`, `boot.img`, and `dtbo.img`.
-If the package contains a separate `dtb.img`, include it; this bootloader did
-not expose a `dtb` partition variable. `recovery.img` is optional for comparing
-the recovery FDT. Include the firmware build/region label from the package.
-Keep these files in ignored `out/` for analysis; do not include userdata or
-commit binaries.
+`loader/mapple/boot/stock-firmware-evidence.json` records read-only analysis of
+the available package `V14.0.4.0.SJEMIXM` (Android 12, package date tag
+2023-10-20). `scripts/firmware_evidence.py` parses Android boot v2 headers,
+embedded Android DT tables/FDTs, LK-embedded FDT candidates and SHA-256 without
+opening unrelated partitions. The preparation report validates this record as
+`OBSERVED_ONLY`; static firmware metadata does not change readiness or the
+hard `jump_authorized=false` gate. See
+[`stock-firmware-analysis.md`](stock-firmware-analysis.md) for what matched and
+what remains unknown. No firmware image bytes are tracked.

@@ -322,6 +322,9 @@ class PreparationTests(unittest.TestCase):
             self.assertEqual(len(result['adb_snapshot']['system_ram_intervals']), 18)
             self.assertEqual(result['adb_snapshot']['fdt']['sha256'],
                              '5d3ea5c763c0cd65196766d74dcfe43374ada0879be719316b7e02775d40ec1a')
+            self.assertEqual(result['stock_firmware']['status'], 'OBSERVED_ONLY')
+            self.assertFalse(result['stock_firmware']['jump_authorized'])
+            self.assertTrue(result['stock_firmware']['stock_fdt_matches_prebuilt'])
             self.assertEqual(result['readiness']['status'], 'BLOCKED')
             ready = {item['id'] for item in result['readiness']['conditions'] if item['status'] == 'READY'}
             self.assertIn('adt_structure', ready)

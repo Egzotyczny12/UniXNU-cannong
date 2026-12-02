@@ -668,6 +668,8 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
                                            observed_fdt.read_bytes() if observed_fdt is not None else None)
     fastboot_observation = json.loads(bounded(root, paths['fastboot_observation']).read_text())
     fastboot_report = validate_fastboot_observation(fastboot_observation)
+    from firmware_evidence import load_record
+    firmware_report = load_record(bounded(root, paths['stock_firmware']))
     adt_cfg, memory_cfg, lk_cfg = [tomllib.loads(bounded(root, paths[k]).read_text()) for k in ('adt', 'memory', 'lk')]
     if loader_config['handoff_enabled'] or any(loader_config[k] for k in ('physical_base', 'memory_size', 'adt_size')):
         raise ValueError('this stage cannot enable a runtime handoff')
@@ -695,6 +697,7 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
                   handoff_enabled=False, boot_verified=False, active_fdt_checked=active_fdt is not None,
                   adb_snapshot=linux_snapshot, adb_snapshot_fdt_checked=observed_fdt is not None,
                   fastboot_observation=fastboot_report,
+                  stock_firmware=firmware_report,
                   inputs=dict(native_sha256=kernel_info.get('native_sha256') if kernel_info else None,
                               kernel_entry_va=kernel_info.get('entry_va') if kernel_info else None,
                               shim_sha256=digest(shim_image) if shim_image is not None else None,
