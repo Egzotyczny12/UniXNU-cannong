@@ -83,6 +83,17 @@ def minimal_lk_stub():
 
 
 class ImageParserTests(unittest.TestCase):
+    def test_python_fdt_parser_rejects_overlapping_structure_and_strings_blocks(self):
+        tree = minimal_fdt()
+        firmware.fdt_nodes(tree)
+
+        overlapping = bytearray(tree)
+        structure_size = struct.unpack_from('>I', tree, 36)[0]
+        strings_size = struct.unpack_from('>I', tree, 32)[0]
+        struct.pack_into('>I', overlapping, 36, structure_size + strings_size)
+        with self.assertRaises(ValueError):
+            firmware.fdt_nodes(bytes(overlapping))
+
     def test_lk_early_stub_is_audited_without_claiming_final_handoff(self):
         report = firmware.parse_lk_entry_stub(minimal_lk_stub())
         self.assertEqual(report['sctlr_bits_cleared_mask'], '0xb005')

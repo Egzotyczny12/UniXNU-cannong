@@ -62,7 +62,8 @@ def fdt_nodes(blob):
             if not stack or at + 8 > limit: raise ValueError('FDT property without node')
             length, offset = struct.unpack_from('>II', blob, at); at += 8
             end = blob.find(b'\0', names + offset, names + ns) if offset < ns else -1
-            if end < 0 or at + length > limit: raise ValueError('truncated FDT property')
+            if end < 0 or end == names + offset or at + length > limit:
+                raise ValueError('truncated FDT property or empty property name')
             key = blob[names + offset:end].decode('ascii')
             path = '/' + '/'.join(stack[1:])
             if key in nodes[path]: raise ValueError('duplicate FDT property')
@@ -72,7 +73,15 @@ def fdt_nodes(blob):
             reserved = []
             while reserve + 16 <= total:
                 base, size = struct.unpack_from('>QQ', blob, reserve); reserve += 16
-                if not base and not size: return nodes, reserved
+                if not base and not size:
+                    blocks = [('header', 0, 40), ('structure', so, so + ss),
+                              ('strings', names, names + ns),
+                              ('reservation map', struct.unpack_from('>I', blob, 16)[0], reserve)]
+                    for index, (left_name, left_start, left_end) in enumerate(blocks):
+                        for right_name, right_start, right_end in blocks[index + 1:]:
+                            if left_start < right_end and right_start < left_end:
+                                raise ValueError('overlapping FDT ' + left_name + ' and ' + right_name + ' blocks')
+                    return nodes, reserved
                 if base + size >= 1 << 64: raise ValueError('FDT reservation overflow')
                 reserved.append(dict(base=base, size=size))
             raise ValueError('unterminated FDT reservation map')
