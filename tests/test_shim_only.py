@@ -95,6 +95,14 @@ class ShimOnlyPackageTests(unittest.TestCase):
         bad_digest['source_fdt_sha256'] = '0' * 64
         with self.assertRaisesRegex(ValueError, 'not bound to the recorded recovery FDT'):
             shim_only._validate_diagnostic_channel_manifest(bad_digest)
+        bad_blockers = json.loads(json.dumps(record))
+        bad_blockers['blockers'] = ['unrelated blocker']
+        with self.assertRaisesRegex(ValueError, 'diagnostic blockers are missing'):
+            shim_only._validate_diagnostic_channel_manifest(bad_blockers)
+        bad_fetch = json.loads(json.dumps(record))
+        bad_fetch['recovery']['fastboot_partition_fetch_supported'] = True
+        with self.assertRaisesRegex(ValueError, 'recovery route is overqualified'):
+            shim_only._validate_diagnostic_channel_manifest(bad_fetch)
 
     def test_required_preconditions_remain_blocked(self):
         conditions = shim_only.build_preconditions(self.preparation)

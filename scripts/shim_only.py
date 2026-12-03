@@ -118,6 +118,16 @@ def _validate_diagnostic_channel_manifest(record):
     reference = json.loads(reference_path.read_text())['fdt']
     if fdt_sha != reference.get('sha256') or fdt_sha != reference.get('diagnostic_channels', {}).get('fdt_sha256'):
         raise ValueError('package diagnostic channels are not bound to the recorded recovery FDT')
+    fastboot = json.loads((ROOT / 'loader/mapple/boot/fastboot-observation.json').read_text())
+    fetch_supported = fastboot.get('fetch', {}).get('supported')
+    if type(fetch_supported) is not bool:
+        raise ValueError('recorded Fastboot fetch status is missing or invalid')
+    try:
+        from . import boot_preparation
+    except ImportError:
+        import boot_preparation
+    expected_marker = boot_preparation.marker_readiness(
+        reference['diagnostic_channels'], fastboot_fetch_supported=fetch_supported)
     uart, pstore, framebuffer, recovery = (record.get(k) for k in ('uart', 'pstore', 'framebuffer', 'recovery'))
     if not isinstance(uart, dict) or uart.get('status') != 'CANDIDATE_ONLY' or \
             uart.get('candidates') != EXPECTED_UARTS or \
@@ -135,11 +145,11 @@ def _validate_diagnostic_channel_manifest(record):
             framebuffer.get('format_confirmed') is not False or framebuffer.get('output_use_allowed') is not False:
         raise ValueError('package framebuffer record is missing or overqualified')
     if not isinstance(recovery, dict) or recovery.get('recovery_route_qualified') is not False or \
-            type(recovery.get('fastboot_partition_fetch_supported')) is not bool or \
-            type(recovery.get('ram_readback_supported')) is not bool:
+            recovery.get('fastboot_partition_fetch_supported') is not fetch_supported or \
+            recovery.get('ram_readback_supported') is not expected_marker['ram_readback_supported']:
         raise ValueError('package recovery route is overqualified')
     blockers = record.get('blockers')
-    if not isinstance(blockers, list) or not blockers or not all(isinstance(x, str) and x for x in blockers):
+    if not isinstance(blockers, list) or blockers != expected_marker['blockers']:
         raise ValueError('package diagnostic blockers are missing')
 
 
