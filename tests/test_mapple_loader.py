@@ -56,7 +56,23 @@ class PayloadTests(unittest.TestCase):
             (work / 'loader.c').write_text(
                 '#include "cannong_payload.h"\n'
                 '_Static_assert(__builtin_offsetof(struct boot_args, CommandLine) == 108, "boot_args layout");\n'
-                'const char *loader_boot(uintptr_t dtb)\n{\n\tuint64_t rd_start, rd_end;\n')
+                'const char *loader_boot(uintptr_t dtb)\n{\n\tuint64_t rd_start, rd_end;\n'
+                '\tzero64(ba_pa, PAGE_16K);\n'
+                '\tvolatile struct boot_args *ba = (volatile struct boot_args *)ba_pa;\n'
+                '\tba->Revision = 2;\n\tba->Version = 2;\n'
+                '\tba->virtBase = p->virt_base;\n\tba->physBase = phys_base;\n'
+                '\tba->memSize = mem_size;\n\tba->topOfKernelData = top;\n'
+                '#ifndef CANNONG_SHIM\n\tba->Video.v_baseAddr = FB_BASE;\n'
+                '\tba->Video.v_display = 1;\n\tba->Video.v_rowBytes = FB_STRIDE;\n'
+                '\tba->Video.v_width = FB_W;\n\tba->Video.v_height = FB_H;\n'
+                '\tba->Video.v_depth = 32;\n#endif\n'
+                '\tba->deviceTreeP = adt_pa - pa_of_va_base;\t/* xnu reads it with the MMU on: a VA */\n'
+                '\tba->deviceTreeLength = (uint32_t)p->adt_size;\n'
+                '#ifdef MT6781_SHIM\n\tconst char *line = cmdline;\n'
+                '#else\n\tconst char *line = p->cmdline;\n#endif\n'
+                '\tfor (int i = 0; i < BOOT_LINE_LENGTH; i++)\n'
+                '\t\tba->CommandLine[i] = line[i];\n'
+                '\tba->memSizeActual = mem_size;\n')
 
             mapple.adapt_cannong_sources(work)
             start = (work / 'start.S').read_text()
@@ -69,6 +85,10 @@ class PayloadTests(unittest.TestCase):
             self.assertIn('bootFlags) == 720', loader)
             self.assertIn('sizeof(struct boot_args) == 736', loader)
             self.assertIn('if (!cannong_fdt_validate(dtb, 0))', loader)
+            self.assertIn('cannong_boot_args_build(', loader)
+            self.assertIn('device_tree_length = (uint32_t)p->adt_size', loader)
+            self.assertNotIn('ba->Revision = 2', loader)
+            self.assertNotIn('ba->memSizeActual = mem_size', loader)
 
     def test_cannong_adapter_fails_closed_on_unpinned_source(self):
         (ROOT / 'out').mkdir(exist_ok=True)

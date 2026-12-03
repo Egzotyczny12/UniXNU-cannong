@@ -17,6 +17,7 @@ enum cannong_x0_role {
 
 enum cannong_boot_args_state {
 	CANNONG_BOOT_ARGS_ABI_ONLY_NOT_PREPARED = 0,
+	CANNONG_BOOT_ARGS_BUFFER_BUILT_VALIDATED = 1,
 };
 
 #define CANNONG_CONTEXT_MAGIC 0x43545831U /* "CTX1" */
@@ -53,3 +54,5 @@ struct cannong_entry_context {
 const char *cannong_capture_entry_context(volatile struct cannong_entry_context *context,
 					 uint64_t entry_x0, uint64_t current_el,
 					 uint64_t sctlr_el1, uint64_t mpidr_el1);
+const char *cannong_validate_entry_context(
+	const volatile struct cannong_entry_context *context);

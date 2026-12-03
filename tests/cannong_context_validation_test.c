@@ -65,10 +65,22 @@ int main(void)
 	assert(context.boot_args_abi.boot_flags_offset == 720);
 	assert(context.boot_args_abi.xnu_entry_x0_role == CANNONG_X0_XNU_BOOT_ARGS_PHYSICAL);
 	assert(context.boot_args_abi.state == CANNONG_BOOT_ARGS_ABI_ONLY_NOT_PREPARED);
+	assert(cannong_validate_entry_context(&context) == NULL);
+	context.shim_x0_role = CANNONG_X0_UNCLASSIFIED;
+	assert(cannong_validate_entry_context(&context) != NULL);
+	context.shim_x0_role = CANNONG_X0_SHIM_FDT_CANDIDATE;
+	context.boot_args_abi.boot_flags_offset++;
+	assert(cannong_validate_entry_context(&context) != NULL);
+	context.boot_args_abi.boot_flags_offset--;
+	context.current_el = 8;
+	assert(cannong_validate_entry_context(&context) != NULL);
+	context.current_el = 4;
+	assert(cannong_validate_entry_context(&context) == NULL);
 
 	assert(cannong_capture_entry_context(&context, 1, 4, 0, 0) != NULL);
 	assert(context.schema_magic == CANNONG_CONTEXT_MAGIC);
 	assert(context.status == CANNONG_CONTEXT_CAPTURED_REJECTED);
+	assert(cannong_validate_entry_context(&context) != NULL);
 	assert(cannong_capture_entry_context(&context, (uintptr_t)fdt, 8, 0, 0) != NULL);
 	assert(context.status == CANNONG_CONTEXT_CAPTURED_REJECTED);
 	assert(cannong_capture_entry_context(&context, (uintptr_t)fdt, 4, 0x1000, 0) != NULL);

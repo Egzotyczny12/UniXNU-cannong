@@ -18,7 +18,7 @@ Needs Python 3.11+, Clang with `aarch64-none-elf` and `ld.lld` (or `LLD=/path/to
 The build checks the pinned, clean upstream source, copies only the needed
 shim files into ignored `out/mapple/work`, verifies/applies the device patch,
 and compiles `start.S`, `loader.c`, `fdt.c`, `identity.c`, `cannong.c`,
-`cannong_context.c` and `cannong_fdt.c`.
+`cannong_context.c`, `cannong_fdt.c` and `cannong_boot_args.c`.
 The input submodule stays unmodified. ARM64 ELF link/undefined-symbol checks,
 C absolute-relocation checks and the Linux arm64 Image header are audited.
 
@@ -62,10 +62,14 @@ Those are runtime LK qualifications, not observations from the shim build.
 The versioned `CTX1` record stores these raw values and FDT validation status.
 It also describes the pinned XNU `boot_args` ABI separately (size 736; offsets
 96/104/108/720) and labels future XNU `x0` as physical `boot_args`. Its state
-is `ABI_ONLY_NOT_PREPARED`: it contains no fabricated `boot_args` instance or
-physical pointer. Compile-time assertions bind these recorded ABI values to
-the loader's actual C structure. The host test exercises the same
-FDT/context validator used by the shim.
+starts at `ABI_ONLY_NOT_PREPARED`. The loader helper builds exactly 736 bytes
+from supplied layout values, stores `deviceTreeP` as the ABI's virtual pointer,
+and validates all represented fields before marking the record
+`BUFFER_BUILT_VALIDATED`. This state describes buffer contents only: no
+fabricated `boot_args` instance/address or jump authorization is recorded.
+Compile-time assertions bind helper offsets to the loader's actual C structure.
+The host tests exercise the same FDT/context and `boot_args` code used by the
+shim/loader.
 The `boot_args` ABI assertion for `bootFlags` at byte offset 720 concerns a
 future XNU entry structure; it does not redefine shim-entry `x0`.
 `cannong_handoff_ready` remains zero with no enabling code path. Diagnostics

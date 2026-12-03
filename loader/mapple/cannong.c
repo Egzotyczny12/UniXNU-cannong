@@ -48,6 +48,8 @@ void shim_main(uint64_t entry_x0, uint64_t current_el, uint64_t sctlr_el1,
     con_str("cannong", "MT6853 / native XNU 8796.141.3 integration only");
     const char *context_error = cannong_capture_entry_context(
         &cannong_entry, entry_x0, current_el, sctlr_el1, mpidr_el1);
+    if (!context_error)
+        context_error = cannong_validate_entry_context(&cannong_entry);
     con_hex("context_magic", cannong_entry.schema_magic);
     con_hex("context_schema", cannong_entry.schema_version);
     con_hex("context_bytes", cannong_entry.record_bytes);

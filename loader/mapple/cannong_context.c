@@ -45,3 +45,29 @@ const char *cannong_capture_entry_context(volatile struct cannong_entry_context 
 	context->schema_magic = CANNONG_CONTEXT_MAGIC;
 	return error;
 }
+
+const char *cannong_validate_entry_context(
+	const volatile struct cannong_entry_context *context)
+{
+	if (!context || context->schema_magic != CANNONG_CONTEXT_MAGIC ||
+	    context->schema_version != CANNONG_CONTEXT_SCHEMA ||
+	    context->record_bytes != sizeof(*context))
+		return "invalid CTX1 record header";
+	if (context->status != CANNONG_CONTEXT_FDT_CANDIDATE_VALID ||
+	    context->shim_x0_role != CANNONG_X0_SHIM_FDT_CANDIDATE ||
+	    !context->entry_x0_candidate || (context->entry_x0_candidate & 7U) ||
+	    context->fdt_total_size < 40)
+		return "CTX1 shim-entry fields are inconsistent";
+	if (context->current_el != 4 || (context->sctlr_el1 & 0x1005U))
+		return "CTX1 EL1/MMU/cache qualification failed";
+	if (context->boot_args_abi.revision != 2 || context->boot_args_abi.version != 2 ||
+	    context->boot_args_abi.bytes != 736 ||
+	    context->boot_args_abi.device_tree_p_offset != 96 ||
+	    context->boot_args_abi.device_tree_length_offset != 104 ||
+	    context->boot_args_abi.command_line_offset != 108 ||
+	    context->boot_args_abi.boot_flags_offset != 720 ||
+	    context->boot_args_abi.xnu_entry_x0_role != CANNONG_X0_XNU_BOOT_ARGS_PHYSICAL ||
+	    context->boot_args_abi.state > CANNONG_BOOT_ARGS_BUFFER_BUILT_VALIDATED)
+		return "CTX1 boot_args ABI descriptor is inconsistent";
+	return 0;
+}

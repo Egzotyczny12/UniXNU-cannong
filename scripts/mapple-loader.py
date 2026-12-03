@@ -21,9 +21,11 @@ from boot_preparation import prepare
 CONFIG = ROOT / 'loader/mapple/loader.toml'
 SOURCES = ('start.S', 'loader.c', 'fdt.c', 'identity.c', 'console.h', 'fdt.h',
            'loader.h', 'identity.h', 'shim.ld', 'cannong_payload.h',
-           'cannong_context.h', 'cannong_fdt.h', 'cannong_context.c', 'cannong_fdt.c')
+           'cannong_context.h', 'cannong_fdt.h', 'cannong_boot_args.h',
+           'cannong_context.c', 'cannong_fdt.c', 'cannong_boot_args.c')
 LOCAL_SOURCES = {'cannong_payload.h', 'cannong_context.h', 'cannong_fdt.h',
-                 'cannong_context.c', 'cannong_fdt.c'}
+                 'cannong_boot_args.h', 'cannong_context.c', 'cannong_fdt.c',
+                 'cannong_boot_args.c'}
 HEADER = struct.Struct('<8sII7Q608s')
 SEGMENT = struct.Struct('<4Q')
 
@@ -312,13 +314,22 @@ def adapt_cannong_sources(work):
     include = '#include "cannong_payload.h"\n'
     if source.count(include) != 1:
         raise ValueError('pinned loader payload include differs')
-    source = source.replace(include, include + '#include "cannong_fdt.h"\n')
+    source = source.replace(include, include +
+                            '#include "cannong_fdt.h"\n'
+                            '#include "cannong_context.h"\n'
+                            '#include "cannong_boot_args.h"\n'
+                            'extern volatile struct cannong_entry_context cannong_entry;\n')
     old = '_Static_assert(__builtin_offsetof(struct boot_args, CommandLine) == 108, "boot_args layout");\n'
     new = (old +
            '_Static_assert(__builtin_offsetof(struct boot_args, deviceTreeP) == 96, "deviceTreeP ABI offset");\n'
            '_Static_assert(__builtin_offsetof(struct boot_args, deviceTreeLength) == 104, "deviceTreeLength ABI offset");\n'
            '_Static_assert(__builtin_offsetof(struct boot_args, bootFlags) == 720, "bootFlags ABI offset");\n'
-           '_Static_assert(sizeof(struct boot_args) == 736, "boot_args ABI size");\n')
+           '_Static_assert(sizeof(struct boot_args) == 736, "boot_args ABI size");\n'
+           '_Static_assert(sizeof(struct boot_args) == sizeof(struct cannong_boot_args), "boot_args helper layout");\n'
+           '_Static_assert(__builtin_offsetof(struct boot_args, deviceTreeP) == __builtin_offsetof(struct cannong_boot_args, device_tree_p), "boot_args helper deviceTreeP");\n'
+           '_Static_assert(__builtin_offsetof(struct boot_args, deviceTreeLength) == __builtin_offsetof(struct cannong_boot_args, device_tree_length), "boot_args helper deviceTreeLength");\n'
+           '_Static_assert(__builtin_offsetof(struct boot_args, CommandLine) == __builtin_offsetof(struct cannong_boot_args, command_line), "boot_args helper CommandLine");\n'
+           '_Static_assert(__builtin_offsetof(struct boot_args, bootFlags) == __builtin_offsetof(struct cannong_boot_args, boot_flags), "boot_args helper bootFlags");\n')
     if source.count(old) != 1:
         raise ValueError('pinned boot_args declaration differs; ABI assertion not applied')
     source = source.replace(old, new)
@@ -329,7 +340,65 @@ def adapt_cannong_sources(work):
            '\tuint64_t rd_start, rd_end;\n')
     if source.count(old) != 1:
         raise ValueError('pinned loader entry differs; FDT guard not applied')
-    loader.write_text(source.replace(old, new))
+    source = source.replace(old, new)
+
+    old = '''\tzero64(ba_pa, PAGE_16K);
+\tvolatile struct boot_args *ba = (volatile struct boot_args *)ba_pa;
+\tba->Revision = 2;
+\tba->Version = 2;
+\tba->virtBase = p->virt_base;
+\tba->physBase = phys_base;
+\tba->memSize = mem_size;
+\tba->topOfKernelData = top;
+#ifndef CANNONG_SHIM
+\tba->Video.v_baseAddr = FB_BASE;
+\tba->Video.v_display = 1;
+\tba->Video.v_rowBytes = FB_STRIDE;
+\tba->Video.v_width = FB_W;
+\tba->Video.v_height = FB_H;
+\tba->Video.v_depth = 32;
+#endif
+\tba->deviceTreeP = adt_pa - pa_of_va_base;\t/* xnu reads it with the MMU on: a VA */
+\tba->deviceTreeLength = (uint32_t)p->adt_size;
+#ifdef MT6781_SHIM
+\tconst char *line = cmdline;
+#else
+\tconst char *line = p->cmdline;
+#endif
+\tfor (int i = 0; i < BOOT_LINE_LENGTH; i++)
+\t\tba->CommandLine[i] = line[i];
+'''
+    new = '''\tzero64(ba_pa, PAGE_16K);
+#ifdef MT6781_SHIM
+\tconst char *line = cmdline;
+#else
+\tconst char *line = p->cmdline;
+#endif
+\tif (p->adt_size > UINT32_MAX)
+\t\treturn "ADT length does not fit boot_args";
+\tconst struct cannong_boot_args_values boot_values = {
+\t\t.virt_base = p->virt_base,
+\t\t.phys_base = phys_base,
+\t\t.mem_size = mem_size,
+\t\t.top_of_kernel_data = top,
+\t\t.device_tree_va = adt_pa - pa_of_va_base,
+\t\t.device_tree_length = (uint32_t)p->adt_size,
+\t\t.command_line = line,
+\t};
+\tconst char *boot_args_error = cannong_boot_args_build(
+\t\t&cannong_entry, (volatile void *)ba_pa,
+\t\tsizeof(struct cannong_boot_args), &boot_values);
+\tif (boot_args_error)
+\t\treturn boot_args_error;
+'''
+    if source.count(old) != 1:
+        raise ValueError('pinned boot_args construction differs; helper not connected')
+    source = source.replace(old, new)
+    old = '\tba->memSizeActual = mem_size;\n'
+    if source.count(old) != 1:
+        raise ValueError('pinned boot_args memSizeActual write differs')
+    source = source.replace(old, '')
+    loader.write_text(source)
 
 
 def build(out, config):
@@ -360,6 +429,7 @@ def build(out, config):
              '-fno-stack-protector', '-Wall', '-Wextra', '-Werror', '-DCANNONG_SHIM=1']
     objects = []
     for name in ('start.S', 'cannong.c', 'cannong_context.c', 'cannong_fdt.c',
+                 'cannong_boot_args.c',
                  'loader.c', 'fdt.c', 'identity.c'):
         obj = work / (Path(name).stem + '.o')
         run([cc, *flags, '-c', work / name, '-o', obj])
@@ -383,6 +453,7 @@ def build(out, config):
                 linked_upstream_loader=True, unresolved_elf_symbols=False,
                 absolute_c_relocations=False, handoff_enabled=False,
                 compiled_sources=['start.S', 'cannong.c', 'cannong_context.c', 'cannong_fdt.c',
+                                  'cannong_boot_args.c',
                                   'loader.c', 'fdt.c', 'identity.c'])
 
 
