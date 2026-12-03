@@ -261,7 +261,10 @@ line on that UART after its mapping, clocks and TX path are qualified; no MMIO
 writer is enabled yet. The FDT's `mediatek,pstore` block at `0x4d010000` of
 size `0xe0000` is `no-map`, already reserved for pstore, and is explicitly
 excluded as scratch. Fastboot `fetch` is unsupported, so no RAM readback route
-is confirmed. The preparation report now records this marker gate separately.
+is confirmed. The same FDT describes a reserved `mediatek,framebuffer` range at
+`0x7be80000` of size `0x1d80000`; this does not prove that LK initialized it,
+and the pixel format, stride and display state are unknown. The preparation
+report records this as an observation-only candidate, not an enabled output.
 
 The offline workflow for commit `93c2691` passed, including shim build and
 kernel binding. Its report still has `hardware_qualified=false`,

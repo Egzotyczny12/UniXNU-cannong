@@ -537,6 +537,21 @@
           "no_map": true
         }
       ],
+      "framebuffer_candidates": [
+        {
+          "path": "/reserved-memory/mblock-20-framebuffer",
+          "compatible": "mediatek,framebuffer",
+          "reg": [
+            {
+              "base": 2078801920,
+              "size": 30932992
+            }
+          ],
+          "status": null,
+          "status_property_present": false,
+          "no_map": false
+        }
+      ],
       "writable_marker_qualified": false
     },
     "gic_timer_platform": {

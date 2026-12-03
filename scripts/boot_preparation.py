@@ -213,6 +213,14 @@ def validate_adb_snapshot(snapshot, observed_fdt=None):
     if not isinstance(pstore, list) or len(pstore) != 1 or pstore[0].get('reg') != [
             dict(base=0x4d010000, size=0xe0000)] or pstore[0].get('no_map') is not True:
         raise ValueError('ADB pstore reservation differs from the observed FDT')
+    framebuffer = channels.get('framebuffer_candidates')
+    if not isinstance(framebuffer, list) or len(framebuffer) != 1 or \
+            framebuffer[0].get('path') != '/reserved-memory/mblock-20-framebuffer' or \
+            framebuffer[0].get('compatible') != 'mediatek,framebuffer' or \
+            framebuffer[0].get('reg') != [dict(base=0x7be80000, size=0x1d80000)] or \
+            framebuffer[0].get('status_property_present') is not False or \
+            framebuffer[0].get('no_map') is not False:
+        raise ValueError('ADB framebuffer reservation differs from the observed FDT')
     capture = snapshot.get('capture', {})
     if not isinstance(capture, dict): raise ValueError('ADB snapshot capture metadata must be an object')
     if capture.get('bootmode') != 'recovery' or capture.get('product_device') != 'cannon' or \
@@ -469,7 +477,7 @@ def summarize_diagnostic_channels(blob):
     chosen = nodes.get('/chosen', {})
     bootargs = chosen.get('bootargs', b'').rstrip(b'\0').decode('ascii', 'replace')
     console_args = re.findall(r'(?:^|\s)console=([^\s]+)', bootargs)
-    serial, pstore = [], []
+    serial, pstore, framebuffers = [], [], []
     for path, props in nodes.items():
         compatible = props.get('compatible', b'').rstrip(b'\0').decode('ascii', 'replace').split('\0')
         parent = nodes.get(path.rsplit('/', 1)[0] or '/', {})
@@ -486,6 +494,13 @@ def summarize_diagnostic_channels(blob):
             pstore.append(dict(path=path, compatible='mediatek,pstore',
                                reg=ranges(props['reg'], rac, rsc),
                                no_map='no-map' in props))
+        if props.get('compatible') == b'mediatek,framebuffer\0' and 'reg' in props:
+            rac, rsc = scalar(parent, '#address-cells', ac), scalar(parent, '#size-cells', sc)
+            framebuffers.append(dict(path=path, compatible='mediatek,framebuffer',
+                                     reg=ranges(props['reg'], rac, rsc),
+                                     status=props.get('status', b'').rstrip(b'\0').decode('ascii', 'replace') or None,
+                                     status_property_present='status' in props,
+                                     no_map='no-map' in props))
     aliases = nodes.get('/aliases', {})
     return dict(schema_version=1, status='OBSERVED_ONLY', fdt_sha256=digest(blob),
                 console_arguments=console_args,
@@ -494,6 +509,7 @@ def summarize_diagnostic_channels(blob):
                 serial_aliases={k: v.rstrip(b'\0').decode('ascii', 'replace')
                                 for k, v in aliases.items() if 'serial' in k.lower() or 'uart' in k.lower()},
                 mediatek_pstore=pstore,
+                framebuffer_candidates=framebuffers,
                 writable_marker_qualified=False)
 
 
@@ -514,16 +530,21 @@ def marker_readiness(channels, *, fastboot_fetch_supported):
     if not isinstance(pstore, list) or len(pstore) != 1 or pstore[0].get('no_map') is not True or \
             pstore[0].get('reg') != [dict(base=0x4d010000, size=0xe0000)]:
         raise ValueError('pstore cannot be excluded from marker scratch use')
+    framebuffers = channels.get('framebuffer_candidates')
+    if not isinstance(framebuffers, list):
+        raise ValueError('framebuffer candidates must remain a list')
     return dict(status='BLOCKED', marker_write_enabled=False,
                 candidate='FDT-described MediaTek UART console; no register writes are enabled',
                 proposed_text_protocol='CN-SHIM:v1:<stage>\\r\\n',
                 console_arguments=channels.get('console_arguments', []),
                 serial_candidates=channels.get('serial_candidates', []),
+                framebuffer_candidates=framebuffers,
                 pstore_reuse_allowed=False, fastboot_partition_fetch_supported=fastboot_fetch_supported,
                 ram_readback_supported=False,
                 blockers=['physical UART TX/RX/GND pin mapping and adapter capture are unconfirmed',
                           'ttyS0-to-FDT-node mapping and MT6853 UART register/clock initialization are not qualified for the shim',
                           'the mediatek,pstore range is reserved/no-map and is not an approved scratch marker area',
+                          'the framebuffer range is reserved in FDT; LK display initialization and pixel format are not confirmed',
                           'no RAM readback interface is confirmed'] +
                          ([] if fastboot_fetch_supported else ['Fastboot fetch is unsupported; no RAM readback path is confirmed']))
 

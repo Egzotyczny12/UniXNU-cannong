@@ -10,6 +10,8 @@ remain in the submodule. The SplitBoot menu is not built.
 git submodule update --init external/mapple_loader
 python3 -m unittest discover -s tests -p 'test_mapple_loader.py' -v
 python3 scripts/mapple-loader.py
+# Produce only the offline shim image and its verification manifest.
+python3 scripts/mapple-loader.py --shim-only --out out/shim-only-build
 # Bind the fresh output of ./unixnu build kernel --skip-prelink:
 python3 scripts/mapple-loader.py --unixnu-root ../UniXNU
 ```
@@ -60,6 +62,15 @@ bounded serialized FDT structure before calling the upstream loader. This
 does not prove that the pointer is mapped/readable, that LK actually passes an
 FDT in `x0`, or that the captured EL/cache state matches the requirement.
 Those are runtime LK qualifications, not observations from the shim build.
+
+`--shim-only` copies the validated AArch64 Linux Image header and linked shim
+image to `out/<name>/shim-only/cannong-shim-test.Image`, then checks its magic,
+header branch, reserved fields, image size, digest and required ELF symbols,
+and writes a JSON manifest. The manifest states that the package contains no
+XNU, has no load address and is not qualified for LK/recovery loading. At
+runtime the current shim only
+records `CTX1`/FDT diagnostics in BSS and stops with `WFE`; package validation
+does not run it or authorize a phone test.
 The versioned `CTX1` record stores these raw values and FDT validation status.
 It also describes the pinned XNU `boot_args` ABI separately (size 736; offsets
 96/104/108/720) and labels future XNU `x0` as physical `boot_args`. Its state

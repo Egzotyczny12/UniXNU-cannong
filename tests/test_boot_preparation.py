@@ -114,6 +114,10 @@ class AdbObservationTests(unittest.TestCase):
         channels = report['diagnostic_channels']
         self.assertEqual(channels['console_arguments'], ['tty0', 'ttyS0,921600n1'])
         self.assertEqual(channels['serial_candidates'][0]['path'], '/serial@11002000')
+        self.assertEqual(channels['framebuffer_candidates'], [dict(
+            path='/reserved-memory/mblock-20-framebuffer', compatible='mediatek,framebuffer',
+            reg=[dict(base=0x7be80000, size=0x1d80000)], status=None,
+            status_property_present=False, no_map=False)])
         marker = boot.marker_readiness(channels, fastboot_fetch_supported=False)
         self.assertEqual(marker['status'], 'BLOCKED')
         self.assertFalse(marker['marker_write_enabled'])
@@ -121,6 +125,8 @@ class AdbObservationTests(unittest.TestCase):
         self.assertFalse(marker['pstore_reuse_allowed'])
         self.assertFalse(marker['fastboot_partition_fetch_supported'])
         self.assertFalse(marker['ram_readback_supported'])
+        self.assertEqual(marker['framebuffer_candidates'], channels['framebuffer_candidates'])
+        self.assertIn('framebuffer range is reserved', marker['blockers'][3])
 
     def test_marker_evidence_cannot_be_promoted_to_a_writable_path(self):
         bad = copy.deepcopy(self.snapshot)
@@ -130,6 +136,10 @@ class AdbObservationTests(unittest.TestCase):
         channels = self.snapshot['fdt']['diagnostic_channels']
         with self.assertRaisesRegex(ValueError, 'observation-only'):
             boot.marker_readiness({**channels, 'status': 'READY'}, fastboot_fetch_supported=False)
+        bad = copy.deepcopy(self.snapshot)
+        bad['fdt']['diagnostic_channels']['framebuffer_candidates'][0]['reg'][0]['base'] += 0x1000
+        with self.assertRaisesRegex(ValueError, 'framebuffer reservation'):
+            boot.validate_adb_snapshot(bad)
 
     def test_optional_fdt_input_must_match_snapshot_digest_and_structure(self):
         with self.assertRaisesRegex(ValueError, 'differs from recorded'):

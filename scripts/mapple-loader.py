@@ -18,6 +18,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from boot_preparation import prepare
+from shim_only import create_shim_only_package
 CONFIG = ROOT / 'loader/mapple/loader.toml'
 SOURCES = ('start.S', 'loader.c', 'fdt.c', 'identity.c', 'console.h', 'fdt.h',
            'loader.h', 'identity.h', 'shim.ld', 'cannong_payload.h',
@@ -515,6 +516,7 @@ def build(out, config):
                 image_sha256=sha(image.read_bytes()), image_bytes=size,
                 linked_upstream_loader=True, unresolved_elf_symbols=False,
                 absolute_c_relocations=False, handoff_enabled=False,
+                symbols=sorted(symbols),
                 compiled_sources=['start.S', 'cannong.c', 'cannong_context.c', 'cannong_fdt.c',
                                   'cannong_boot_args.c', 'cannong_memory.c', 'cannong_fdt_platform.c',
                                   'loader.c', 'fdt.c', 'identity.c'])
@@ -526,6 +528,8 @@ def main():
     inputs.add_argument('--kernel', type=Path, help='fresh native kernel.macho from this CI job')
     inputs.add_argument('--unixnu-root', type=Path, help='UniXNU build checkout; use the configured native kernel path')
     parser.add_argument('--out', type=Path, default=ROOT / 'out/mapple')
+    parser.add_argument('--shim-only', action='store_true',
+                        help='emit only a verified diagnostic shim Image and manifest; no XNU payload')
     args = parser.parse_args()
     out = args.out.resolve()
     if not out.is_relative_to(ROOT / 'out'):
@@ -533,6 +537,8 @@ def main():
     config = tomllib.loads(CONFIG.read_text())
     if config['handoff_enabled'] or any(config[k] for k in ('physical_base', 'memory_size', 'adt_size')):
         raise ValueError('runtime handoff is outside this integration stage')
+    if args.shim_only and (args.kernel or args.unixnu_root):
+        raise ValueError('--shim-only cannot be combined with a native XNU input')
     out.mkdir(parents=True, exist_ok=True)
     report = dict(board=config['name'], soc=config['soc'], os_profile=config['os_profile'],
                   xnu_version=config['xnu_version'], page_size=config['page_size'],
@@ -544,6 +550,14 @@ def main():
                                      'XNU Apple ADT and MT6853 platform/timer handoff',
                                      'watchdog/diagnostics'])
     report['shim'] = build(out, config)
+    package_summary = create_shim_only_package(
+        out / 'cannong-shim.diagnostic-only', report['shim']['elf_sha256'],
+        set(report['shim']['symbols']), out / 'shim-only',
+        handoff_enabled=report['shim']['handoff_enabled'])
+    report['shim_only_package'] = package_summary
+    if args.shim_only:
+        print(json.dumps(package_summary, indent=2))
+        return
     kernel_input = args.kernel or (args.unixnu_root / config['kernel_relative_path'] if args.unixnu_root else None)
     if kernel_input:
         kernel = kernel_input.resolve()
