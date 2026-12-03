@@ -114,6 +114,10 @@ def _validate_diagnostic_channel_manifest(record):
     fdt_sha = record.get('source_fdt_sha256')
     if not isinstance(fdt_sha, str) or len(fdt_sha) != 64 or any(c not in '0123456789abcdef' for c in fdt_sha):
         raise ValueError('package diagnostic channel FDT digest is invalid')
+    reference_path = ROOT / 'loader/mapple/boot/adb-observation.json'
+    reference = json.loads(reference_path.read_text())['fdt']
+    if fdt_sha != reference.get('sha256') or fdt_sha != reference.get('diagnostic_channels', {}).get('fdt_sha256'):
+        raise ValueError('package diagnostic channels are not bound to the recorded recovery FDT')
     uart, pstore, framebuffer, recovery = (record.get(k) for k in ('uart', 'pstore', 'framebuffer', 'recovery'))
     if not isinstance(uart, dict) or uart.get('status') != 'CANDIDATE_ONLY' or \
             uart.get('candidates') != EXPECTED_UARTS or \
@@ -130,7 +134,9 @@ def _validate_diagnostic_channel_manifest(record):
             framebuffer.get('initialization_confirmed') is not False or \
             framebuffer.get('format_confirmed') is not False or framebuffer.get('output_use_allowed') is not False:
         raise ValueError('package framebuffer record is missing or overqualified')
-    if not isinstance(recovery, dict) or recovery.get('recovery_route_qualified') is not False:
+    if not isinstance(recovery, dict) or recovery.get('recovery_route_qualified') is not False or \
+            type(recovery.get('fastboot_partition_fetch_supported')) is not bool or \
+            type(recovery.get('ram_readback_supported')) is not bool:
         raise ValueError('package recovery route is overqualified')
     blockers = record.get('blockers')
     if not isinstance(blockers, list) or not blockers or not all(isinstance(x, str) and x for x in blockers):
@@ -178,13 +184,33 @@ def build_preconditions(preparation):
 def _validate_preconditions(conditions):
     if not isinstance(conditions, list) or [c.get('id') for c in conditions if isinstance(c, dict)] != list(PRECONDITION_IDS):
         raise ValueError('shim-only prerequisite matrix is incomplete or unordered')
+    allowed_blockers = {
+        'lk_entry_exit_contract': lambda value: value == 'lk.entry_snapshot' or value.startswith('lk.observed.') or
+            value in ('lk.cache_transition', 'lk.dtb_initrd_handoff'),
+        'lk_load_address_contract': lambda value: value in
+            ('lk.physical_placement', 'lk.observed.entry_pa', 'lk.recovery'),
+        'ram_ownership_and_window': lambda value: value.startswith('memory.'),
+        'apple_adt_gic_timer': lambda value: value.startswith('adt.'),
+        'diagnostics_and_recovery': lambda value: value in ('lk.watchdog_diagnostics', 'lk.recovery'),
+    }
     for condition in conditions:
+        if not isinstance(condition, dict):
+            raise ValueError('shim-only prerequisite entry is malformed')
+        condition_id = condition['id']
+        blocker_ids = condition.get('blocker_ids')
+        evidence_gaps = condition.get('evidence_gaps')
         if condition.get('status') != 'BLOCKED' or condition.get('verified') is not False or \
                 not isinstance(condition.get('reason'), str) or not condition['reason'] or \
-                not isinstance(condition.get('blocker_ids'), list) or \
-                not isinstance(condition.get('evidence_gaps'), list) or \
-                not condition['blocker_ids'] and not condition['evidence_gaps']:
+                not isinstance(blocker_ids, list) or not isinstance(evidence_gaps, list) or \
+                any(not isinstance(value, str) or not value for value in blocker_ids + evidence_gaps) or \
+                len(set(blocker_ids)) != len(blocker_ids) or \
+                any(not allowed_blockers[condition_id](value) for value in blocker_ids):
             raise ValueError('shim-only prerequisite was removed, verified, or lacks evidence')
+        if condition_id == 'diagnostics_and_recovery':
+            if not blocker_ids or not evidence_gaps:
+                raise ValueError('diagnostics prerequisite lacks source blocker IDs or observed evidence gaps')
+        elif not blocker_ids or evidence_gaps:
+            raise ValueError('shim-only prerequisite blocker IDs do not match its evidence class')
 
 
 def verify_shim_only_package(package_dir):

@@ -91,6 +91,10 @@ class ShimOnlyPackageTests(unittest.TestCase):
             bad[area][key] = True
             with self.subTest(area=area), self.assertRaises(ValueError):
                 shim_only._validate_diagnostic_channel_manifest(bad)
+        bad_digest = json.loads(json.dumps(record))
+        bad_digest['source_fdt_sha256'] = '0' * 64
+        with self.assertRaisesRegex(ValueError, 'not bound to the recorded recovery FDT'):
+            shim_only._validate_diagnostic_channel_manifest(bad_digest)
 
     def test_required_preconditions_remain_blocked(self):
         conditions = shim_only.build_preconditions(self.preparation)
@@ -99,6 +103,11 @@ class ShimOnlyPackageTests(unittest.TestCase):
         bad = json.loads(json.dumps(conditions))
         bad[2]['verified'] = True
         with self.assertRaisesRegex(ValueError, 'was removed, verified'):
+            shim_only._validate_preconditions(bad)
+        bad = json.loads(json.dumps(conditions))
+        bad[2]['blocker_ids'] = []
+        bad[2]['evidence_gaps'] = ['unrelated text']
+        with self.assertRaisesRegex(ValueError, 'blocker IDs do not match'):
             shim_only._validate_preconditions(bad)
 
     def test_rejects_bad_arm64_header_and_image_extent(self):
