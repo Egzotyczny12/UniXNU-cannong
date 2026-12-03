@@ -50,6 +50,8 @@ class PayloadTests(unittest.TestCase):
     def test_shim_reviews_memory_after_ctx1_without_opening_handoff_gate(self):
         source = (ROOT / 'loader/mapple/cannong.c').read_text()
         self.assertIn('cannong_memory_review_startup(', source)
+        self.assertIn('cannong_fdt_platform_parse(', source)
+        self.assertIn('cannong_fdt_platform_validate_context(', source)
         self.assertIn('memory_review.memory_layout_valid', source)
         self.assertIn('memory_review.jump_authorized', source)
         self.assertIn('cannong_handoff_ready == 1', source)

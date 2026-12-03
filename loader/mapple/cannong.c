@@ -8,12 +8,14 @@
 #include "loader.h"
 #include "cannong_context.h"
 #include "cannong_memory.h"
+#include "cannong_fdt_platform.h"
 
 volatile uint32_t *con_fb;
 volatile uint32_t cannong_handoff_ready; /* BSS = 0; never enabled by this stage. */
 volatile char cannong_diagnostic[1024];
 volatile struct cannong_entry_context cannong_entry;
 static struct cannong_fdt_memory_inventory cannong_startup_inventory;
+static struct cannong_fdt_platform_inventory cannong_startup_platform;
 static unsigned diagnostic_at;
 
 static void append(const char *s)
@@ -87,6 +89,36 @@ void shim_main(uint64_t entry_x0, uint64_t current_el, uint64_t sctlr_el1,
             con_hex("boot_args_ABI_bytes", memory_review.boot_args_bytes);
             con_hex("memory_layout_valid", memory_review.memory_layout_valid);
             con_hex("jump_authorized", memory_review.jump_authorized);
+        }
+        const char *platform_error = cannong_fdt_platform_parse(
+            cannong_entry.entry_x0_candidate, &cannong_startup_platform);
+        if (!platform_error)
+            platform_error = cannong_fdt_platform_validate_context(
+                &cannong_entry, &cannong_startup_platform);
+        con_str("platform_source", "candidate FDT declarations only; no MMIO or counter access");
+        if (platform_error)
+            con_str("gic_timer_review", platform_error);
+        else {
+            con_hex("FDT_GIC_node_count", cannong_startup_platform.gic_count);
+            con_hex("FDT_GIC_reg_count", cannong_startup_platform.gic_reg_count);
+            for (uint32_t i = 0; i < cannong_startup_platform.gic_reg_count; i++) {
+                con_hex("FDT_GIC_reg_base", cannong_startup_platform.gic_reg[i].base);
+                con_hex("FDT_GIC_reg_size", cannong_startup_platform.gic_reg[i].size);
+            }
+            con_hex("FDT_GIC_interrupt_cells", cannong_startup_platform.gic_interrupt_cells);
+            con_hex("FDT_GIC_redistributor_regions",
+                    cannong_startup_platform.gic_redistributor_regions);
+            con_hex("FDT_GIC_stride_present",
+                    cannong_startup_platform.gic_redistributor_stride_present);
+            con_hex("FDT_timer_node_count", cannong_startup_platform.timer_count);
+            con_hex("FDT_timer_clock_frequency_hz",
+                    cannong_startup_platform.timer_clock_frequency_hz);
+            con_hex("FDT_timer_interrupt_cell_count",
+                    cannong_startup_platform.timer_interrupt_cell_count);
+            con_hex("FDT_timer_parent_matches_GIC",
+                    cannong_startup_platform.timer_interrupt_parent_matches_gic);
+            con_str("GIC_ADT_scope", "only ArmCpu ranges are mapped by offline candidate validation");
+            con_str("timer_ADT_scope", "FDT frequency is not qualified as XNU timebase");
         }
     }
     const char *why = "handoff disabled: qualify LK, ADT, RAM and watchdog first";

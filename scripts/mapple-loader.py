@@ -22,11 +22,13 @@ CONFIG = ROOT / 'loader/mapple/loader.toml'
 SOURCES = ('start.S', 'loader.c', 'fdt.c', 'identity.c', 'console.h', 'fdt.h',
            'loader.h', 'identity.h', 'shim.ld', 'cannong_payload.h',
            'cannong_context.h', 'cannong_fdt.h', 'cannong_boot_args.h',
-           'cannong_memory.h', 'cannong_context.c', 'cannong_fdt.c',
-           'cannong_boot_args.c', 'cannong_memory.c')
+           'cannong_memory.h', 'cannong_fdt_platform.h', 'cannong_context.c',
+           'cannong_fdt.c', 'cannong_boot_args.c', 'cannong_memory.c',
+           'cannong_fdt_platform.c')
 LOCAL_SOURCES = {'cannong_payload.h', 'cannong_context.h', 'cannong_fdt.h',
                  'cannong_boot_args.h', 'cannong_context.c', 'cannong_fdt.c',
-                 'cannong_boot_args.c', 'cannong_memory.h', 'cannong_memory.c'}
+                 'cannong_boot_args.c', 'cannong_memory.h', 'cannong_memory.c',
+                 'cannong_fdt_platform.h', 'cannong_fdt_platform.c'}
 HEADER = struct.Struct('<8sII7Q608s')
 SEGMENT = struct.Struct('<4Q')
 
@@ -490,7 +492,7 @@ def build(out, config):
              '-fno-stack-protector', '-Wall', '-Wextra', '-Werror', '-DCANNONG_SHIM=1']
     objects = []
     for name in ('start.S', 'cannong.c', 'cannong_context.c', 'cannong_fdt.c',
-                 'cannong_boot_args.c', 'cannong_memory.c',
+                 'cannong_boot_args.c', 'cannong_memory.c', 'cannong_fdt_platform.c',
                  'loader.c', 'fdt.c', 'identity.c'):
         obj = work / (Path(name).stem + '.o')
         run([cc, *flags, '-c', work / name, '-o', obj])
@@ -514,7 +516,7 @@ def build(out, config):
                 linked_upstream_loader=True, unresolved_elf_symbols=False,
                 absolute_c_relocations=False, handoff_enabled=False,
                 compiled_sources=['start.S', 'cannong.c', 'cannong_context.c', 'cannong_fdt.c',
-                                  'cannong_boot_args.c', 'cannong_memory.c',
+                                  'cannong_boot_args.c', 'cannong_memory.c', 'cannong_fdt_platform.c',
                                   'loader.c', 'fdt.c', 'identity.c'])
 
 

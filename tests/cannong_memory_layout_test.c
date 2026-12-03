@@ -6,10 +6,11 @@
 #include "../loader/mapple/cannong_context.h"
 #include "../loader/mapple/cannong_fdt.h"
 #include "../loader/mapple/cannong_memory.h"
+#include "../loader/mapple/cannong_fdt_platform.h"
 
-static _Alignas(8) uint8_t fdt[1024];
-static uint8_t structure[512];
-static uint8_t strings[128];
+static _Alignas(8) uint8_t fdt[2048];
+static uint8_t structure[1024];
+static uint8_t strings[256];
 static uint32_t structure_size, strings_size;
 
 static void put_be32(uint8_t *where, uint32_t value)
@@ -93,6 +94,43 @@ static void property_u64(const char *name, uint64_t value)
 	property(name, data, sizeof(data));
 }
 
+static void property_cells(const char *name, const uint32_t *values, uint32_t count)
+{
+	uint8_t data[64];
+	assert(count <= sizeof(data) / 4);
+	for (uint32_t i = 0; i < count; i++)
+		put_be32(data + i * 4U, values[i]);
+	property(name, data, count * 4U);
+}
+
+static void add_gic_and_timer(void)
+{
+	static const uint32_t gic_reg_cells[] = {
+		0, 0x0c000000, 0, 0x00040000,
+		0, 0x0c040000, 0, 0x00200000,
+		0, 0x0c53d668, 0, 0x00000100,
+	};
+	static const uint32_t timer_interrupts[] = {
+		1, 13, 4, 1, 14, 4, 1, 11, 4, 1, 10, 4,
+	};
+	begin_node("interrupt-controller@c000000");
+	property("compatible", "arm,gic-v3", sizeof("arm,gic-v3"));
+	property_cells("reg", gic_reg_cells, 12);
+	property("interrupt-controller", NULL, 0);
+	property_u32("#interrupt-cells", 3);
+	property_u32("#address-cells", 2);
+	property_u32("#size-cells", 2);
+	property_u32("phandle", 1);
+	property_u32("#redistributor-regions", 1);
+	end_node();
+	begin_node("timer");
+	property("compatible", "arm,armv8-timer", sizeof("arm,armv8-timer"));
+	property_u32("interrupt-parent", 1);
+	property_cells("interrupts", timer_interrupts, 12);
+	property_u32("clock-frequency", 13000000);
+	end_node();
+}
+
 static void make_fdt(int dynamic_reservation)
 {
 	memset(fdt, 0, sizeof(fdt));
@@ -120,6 +158,7 @@ static void make_fdt(int dynamic_reservation)
 		end_node();
 	}
 	end_node();
+	add_gic_and_timer();
 	end_node();
 	append_u32(9);
 
@@ -168,6 +207,7 @@ static void make_layout_context(struct cannong_entry_context *context,
 int main(void)
 {
 	struct cannong_fdt_memory_inventory inventory;
+	struct cannong_fdt_platform_inventory platform;
 	struct cannong_startup_memory_review review;
 	struct cannong_entry_context context = {0};
 	make_fdt(1);
@@ -182,8 +222,33 @@ int main(void)
 	assert(inventory.reserved_memory_present);
 	assert(inventory.mblock_info_present);
 	assert(!inventory.lk_ownership_verified);
+	const char *platform_error = cannong_fdt_platform_parse((uintptr_t)fdt, &platform);
+	if (platform_error) {
+		fprintf(stderr, "FDT platform: %s\n", platform_error);
+		return 3;
+	}
+	assert(platform.gic_count == 1 && platform.gic_reg_count == 3);
+	assert(platform.gic_interrupt_cells == 3);
+	assert(platform.gic_interrupt_controller_present);
+	assert(platform.gic_phandle_present && platform.gic_phandle == 1);
+	assert(platform.gic_redistributor_regions_present && platform.gic_redistributor_regions == 1);
+	assert(!platform.gic_redistributor_stride_present);
+	assert(platform.gic_reg[0].base == 0x0c000000 && platform.gic_reg[0].size == 0x40000);
+	assert(platform.gic_reg[1].base == 0x0c040000 && platform.gic_reg[1].size == 0x200000);
+	assert(platform.gic_reg[2].base == 0x0c53d668 && platform.gic_reg[2].size == 0x100);
+	assert(platform.timer_count == 1 && platform.timer_clock_frequency_present);
+	assert(platform.timer_clock_frequency_hz == 13000000);
+	assert(platform.timer_interrupt_cell_count == 12);
+	assert(platform.timer_interrupt_parent_matches_gic);
 	assert(cannong_capture_entry_context(&context, (uintptr_t)fdt, 4, 0,
 					     0x80000000) == NULL);
+	assert(cannong_fdt_platform_validate_context(&context, &platform) == NULL);
+	struct cannong_fdt_platform_inventory incomplete_platform = platform;
+	incomplete_platform.gic_interrupt_controller_present = 0;
+	assert(cannong_fdt_platform_validate_context(&context, &incomplete_platform) != NULL);
+	incomplete_platform = platform;
+	incomplete_platform.gic_redistributor_regions_present = 0;
+	assert(cannong_fdt_platform_validate_context(&context, &incomplete_platform) != NULL);
 	assert(cannong_memory_review_startup(&context, &inventory, &review) == NULL);
 	assert(review.ctx1_valid && review.fdt_inventory_valid);
 	assert(review.fdt_bytes == context.fdt_total_size);
@@ -196,6 +261,7 @@ int main(void)
 	assert(cannong_memory_review_startup(&context, &inventory, &review) != NULL);
 	assert(review.status == CANNONG_STARTUP_MEMORY_FDT_INVALID);
 	assert(!review.jump_authorized);
+	assert(cannong_fdt_platform_validate_context(&context, &platform) != NULL);
 	put_be32(fdt + 4, context.fdt_total_size);
 
 	struct cannong_memory_layout layout;

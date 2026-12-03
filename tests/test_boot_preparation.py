@@ -100,6 +100,16 @@ class AdbObservationTests(unittest.TestCase):
         self.assertEqual(report['bootloader_property'], 'unknown')
         self.assertFalse(report['build_metadata_consistent'])
         self.assertFalse(report['timer_counter_frequency_measured'])
+        platform = report['fdt_gic_timer_platform']
+        self.assertEqual(platform['gic']['reg'], [
+            dict(base=0x0c000000, size=0x40000),
+            dict(base=0x0c040000, size=0x200000),
+            dict(base=0x0c53d668, size=0x100)])
+        self.assertEqual(platform['timer']['clock_frequency_fdt_hz'], 13_000_000)
+        self.assertEqual(platform['timer']['interrupt_count'], 4)
+        self.assertTrue(platform['timer']['interrupt_parent_matches_gic'])
+        self.assertFalse(platform['timer']['usable_as_xnu_timebase'])
+        self.assertFalse(platform['runtime_qualified'])
         self.assertFalse(self.snapshot['lk_handoff_qualified'])
         channels = report['diagnostic_channels']
         self.assertEqual(channels['console_arguments'], ['tty0', 'ttyS0,921600n1'])
@@ -184,6 +194,33 @@ class AdtTests(unittest.TestCase):
         self.assertNotIn('state', nodes['/cpus/cpu0'])
         self.assertNotIn('chip-id', nodes['/chosen'])
         self.assertNotIn('random-seed', nodes['/chosen'])
+
+    def test_gic_translation_and_timer_omission_are_reported_explicitly(self):
+        snapshot = json.loads((ROOT / 'loader/mapple/boot/adb-observation.json').read_text())
+        platform = snapshot['fdt']['gic_timer_platform']
+        result = boot.validate_adt(self.blob, config('adt.toml'), EVIDENCE, platform)
+        self.assertEqual(result['gic_mapping']['status'], 'FDT_TRANSLATION_CHECKED')
+        self.assertEqual(result['gic_mapping']['source_register_count'], 3)
+        self.assertEqual(result['gic_mapping']['apple_adt_register_count'], 2)
+        self.assertEqual(result['gic_mapping']['source_indices'], [0, 1])
+        self.assertEqual(result['gic_mapping']['third_source_tuple_role'], 'INTPOL')
+        self.assertEqual(result['timer_mapping']['status'], 'OBSERVED_NOT_MAPPED')
+        self.assertEqual(result['timer_mapping']['frequency_hz'], 13_000_000)
+        self.assertFalse(result['timer_mapping']['copied_to_apple_adt'])
+        self.assertFalse(result['timer_mapping']['usable_as_xnu_timebase'])
+        self.assertFalse(result['timer_mapping']['runtime_qualified'])
+
+    def test_rejects_noncanonical_gic_bus_span_and_overqualified_timer(self):
+        old = struct.pack('<3Q', 0, 0x0c000000, 0x240000)
+        self.assertEqual(self.blob.count(old), 1)
+        changed_span = self.blob.replace(old, struct.pack('<3Q', 0, 0x0c000000, 0x250000))
+        with self.assertRaisesRegex(ValueError, 'exact translation'):
+            boot.validate_adt(changed_span, config('adt.toml'), EVIDENCE)
+        snapshot = json.loads((ROOT / 'loader/mapple/boot/adb-observation.json').read_text())
+        platform = copy.deepcopy(snapshot['fdt']['gic_timer_platform'])
+        platform['timer']['usable_as_xnu_timebase'] = True
+        with self.assertRaisesRegex(ValueError, 'cannot qualify'):
+            boot.validate_adt(self.blob, config('adt.toml'), EVIDENCE, platform)
 
     def test_rejects_truncation_trailing_data_and_fdt(self):
         for blob in (self.blob[:-1], self.blob + bytes(4), bytes.fromhex('d00dfeed') + bytes(40)):

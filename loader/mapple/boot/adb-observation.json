@@ -538,6 +538,70 @@
         }
       ],
       "writable_marker_qualified": false
+    },
+    "gic_timer_platform": {
+      "schema_version": 1,
+      "status": "OBSERVED_ONLY",
+      "gic": {
+        "path": "/interrupt-controller",
+        "compatible": [
+          "arm,gic-v3"
+        ],
+        "count": 1,
+        "phandle": 1,
+        "interrupt_cells": 3,
+        "interrupt_controller_present": true,
+        "reg": [
+          {
+            "base": 201326592,
+            "size": 262144
+          },
+          {
+            "base": 201588736,
+            "size": 2097152
+          },
+          {
+            "base": 206820968,
+            "size": 256
+          }
+        ],
+        "redistributor_regions": 1,
+        "redistributor_regions_present": true,
+        "redistributor_stride": null,
+        "redistributor_stride_present": false
+      },
+      "timer": {
+        "path": "/timer",
+        "compatible": [
+          "arm,armv8-timer"
+        ],
+        "count": 1,
+        "clock_frequency_fdt_hz": 13000000,
+        "interrupt_parent_phandle": 1,
+        "interrupt_parent_matches_gic": true,
+        "interrupt_cells": [
+          1,
+          13,
+          4,
+          1,
+          14,
+          4,
+          1,
+          11,
+          4,
+          1,
+          10,
+          4
+        ],
+        "interrupt_count": 4,
+        "usable_as_xnu_timebase": false
+      },
+      "runtime_qualified": false,
+      "qualifications": {
+        "gic_mmio_access": false,
+        "timer_counter_frequency_measured": false,
+        "xnu_timebase_semantics": false
+      }
     }
   },
   "proc_iomem_system_ram": [

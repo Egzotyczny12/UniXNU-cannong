@@ -75,6 +75,16 @@ bus map. The local MT6853 DTS labels the three matching tuples distributor,
 redistributor and INTPOL. The active FDT specifies one redistributor region
 and omits the stride. Per-core frame discovery and early XNU use remain open.
 
+The preparation report records the ADT translation explicitly: only the first
+two FDT GIC tuples are translated through the candidate `/arm-io/ranges`
+window, and that window must exactly span those tuples. The third tuple remains
+identified as INTPOL from the local MT6853 DTS and is not copied into
+`ArmCpu`'s two-entry property. Separately captured recovery FDT GIC/timer
+properties are exposed as `OBSERVED_ONLY`; the four timer interrupt tuples and
+13-MHz FDT field are not emitted as an XNU timebase. These checks validate
+structure and provenance only, not live MMIO, timer-counter frequency, or LK
+handoff state.
+
 Missing values are omitted, not filled with iPhone X identity or guessed
 clocks: the actual running CPU, `timebase-frequency`, runtime entropy and
 volatile CHRP NVRAM proxy remain unqualified. The selected ArmDTPlatform

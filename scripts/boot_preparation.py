@@ -172,6 +172,26 @@ def validate_adb_snapshot(snapshot, observed_fdt=None):
             hardware.get('model') != 'MT6853T' or \
             hardware.get('compatible') != ['mediatek,MT6853']:
         raise ValueError('ADB snapshot FDT identity mismatch')
+    platform = fdt.get('gic_timer_platform')
+    if not isinstance(platform, dict) or platform.get('schema_version') != 1 or \
+            platform.get('status') != 'OBSERVED_ONLY' or platform.get('runtime_qualified') is not False:
+        raise ValueError('ADB FDT GIC/timer platform record is missing or overqualified')
+    gic, timer = platform.get('gic'), platform.get('timer')
+    if not isinstance(gic, dict) or not isinstance(timer, dict) or \
+            gic.get('count') != 1 or gic.get('compatible') != ['arm,gic-v3'] or \
+            gic.get('reg') != hardware.get('gic_reg') or \
+            gic.get('redistributor_regions') != hardware.get('gic_redistributor_regions') or \
+            gic.get('redistributor_stride_present') != hardware.get('gic_stride_declared') or \
+            not isinstance(gic.get('interrupt_cells'), int) or gic['interrupt_cells'] <= 0 or \
+            gic.get('interrupt_controller_present') is not True or \
+            timer.get('count') != 1 or timer.get('compatible') != ['arm,armv8-timer'] or \
+            timer.get('clock_frequency_fdt_hz') != hardware.get('timer_frequency_fdt') or \
+            timer.get('interrupt_cells') != hardware.get('timer_interrupts') or \
+            timer.get('interrupt_parent_matches_gic') is not True or \
+            timer.get('usable_as_xnu_timebase') is not False or \
+            platform.get('qualifications') != dict(gic_mmio_access=False,
+                timer_counter_frequency_measured=False, xnu_timebase_semantics=False):
+        raise ValueError('ADB FDT GIC/timer platform values disagree with hardware record')
     channels = fdt.get('diagnostic_channels')
     if not isinstance(channels, dict) or channels.get('schema_version') != 1 or \
             channels.get('status') != 'OBSERVED_ONLY' or channels.get('fdt_sha256') != sha or \
@@ -201,6 +221,8 @@ def validate_adb_snapshot(snapshot, observed_fdt=None):
     if observed_fdt is not None:
         if digest(observed_fdt) != sha or len(observed_fdt) != fdt['bytes'] or extract_fdt(observed_fdt) != hardware:
             raise ValueError('provided recovery FDT differs from recorded ADB snapshot')
+        if extract_gic_timer_fdt(observed_fdt) != platform:
+            raise ValueError('provided recovery FDT GIC/timer nodes differ from their record')
         if summarize_diagnostic_channels(observed_fdt) != channels:
             raise ValueError('provided recovery FDT diagnostic channels differ from their record')
     ram = snapshot.get('proc_iomem_system_ram', [])
@@ -264,6 +286,7 @@ def validate_adb_snapshot(snapshot, observed_fdt=None):
                 linux_clocksource=timer['current_clocksource'],
                 timer_counter_frequency_measured=False,
                 gic_linux_irq_observations=snapshot.get('linux_gic_irq_observations', []),
+                fdt_gic_timer_platform=platform,
                 diagnostic_channels=channels,
                 capture=capture, fdt=fdt, system_ram_intervals=ram,
                 linux_cpu=cpu, linux_timer=timer,
@@ -371,6 +394,70 @@ def extract_fdt(blob):
                 timer_frequency_fdt=int.from_bytes(timer['clock-frequency'], 'big'),
                 timer_interrupts=cells(timer['interrupts']),
                 psci_method=nodes['/psci']['method'].rstrip(b'\0').decode())
+
+
+def extract_gic_timer_fdt(blob):
+    """Extract FDT-declared GIC/timer wiring without claiming runtime operation."""
+    nodes, _ = fdt_nodes(blob)
+    compatible = lambda props: props.get('compatible', b'').rstrip(b'\0').decode('ascii', 'replace').split('\0')
+    gics = [(path, props) for path, props in nodes.items() if 'arm,gic-v3' in compatible(props)]
+    timers = [(path, props) for path, props in nodes.items() if 'arm,armv8-timer' in compatible(props)]
+    if len(gics) != 1 or len(timers) != 1:
+        raise ValueError('FDT must contain exactly one GICv3 and one ARMv8 timer')
+    gic_path, gic = gics[0]
+    timer_path, timer = timers[0]
+    parent = nodes.get(gic_path.rsplit('/', 1)[0] or '/', {})
+    scalar = lambda props, key: int.from_bytes(props[key], 'big') if len(props.get(key, b'')) == 4 else None
+    ac, sc = scalar(parent, '#address-cells'), scalar(parent, '#size-cells')
+    if ac not in (1, 2) or sc not in (1, 2) or 'reg' not in gic:
+        raise ValueError('GIC FDT address/size cells or reg are invalid')
+    gic_reg = ranges(gic['reg'], ac, sc)
+    if not gic_reg or any(item['size'] <= 0 or item['base'] + item['size'] >= 1 << 64 for item in gic_reg):
+        raise ValueError('GIC FDT reg contains an empty or overflowing range')
+    gic_phandle = scalar(gic, 'phandle')
+    linux_phandle = scalar(gic, 'linux,phandle')
+    if gic_phandle is not None and linux_phandle is not None and gic_phandle != linux_phandle:
+        raise ValueError('GIC phandle properties disagree')
+    if gic_phandle is None:
+        gic_phandle = linux_phandle
+    gic_cells = scalar(gic, '#interrupt-cells')
+    regions = scalar(gic, '#redistributor-regions')
+    stride_present = 'redistributor-stride' in gic
+    stride = scalar(gic, 'redistributor-stride') if stride_present else None
+    if stride_present and stride is None:
+        raise ValueError('GIC redistributor-stride has invalid width')
+    frequency = scalar(timer, 'clock-frequency')
+    if frequency is None or frequency <= 0:
+        raise ValueError('ARMv8 timer FDT clock-frequency is missing or invalid')
+    interrupts_raw = timer.get('interrupts', b'')
+    interrupts = cells(interrupts_raw)
+    if not gic_cells or len(interrupts) == 0 or len(interrupts) % gic_cells:
+        raise ValueError('timer interrupt cells do not match GIC #interrupt-cells')
+    parent_raw = timer.get('interrupt-parent', b'')
+    timer_parent = int.from_bytes(parent_raw, 'big') if len(parent_raw) == 4 else None
+    if parent_raw and timer_parent is None:
+        raise ValueError('timer interrupt-parent has invalid width')
+    return dict(schema_version=1, status='OBSERVED_ONLY',
+                gic=dict(path=gic_path, compatible=compatible(gic), count=len(gics),
+                         phandle=gic_phandle, interrupt_cells=gic_cells,
+                         interrupt_controller_present='interrupt-controller' in gic and
+                         gic['interrupt-controller'] == b'', reg=gic_reg,
+                         redistributor_regions=regions,
+                         redistributor_regions_present=regions is not None,
+                         redistributor_stride=stride,
+                         redistributor_stride_present=stride_present),
+                timer=dict(path=timer_path, compatible=compatible(timer), count=len(timers),
+                           clock_frequency_fdt_hz=frequency,
+                           interrupt_parent_phandle=timer_parent,
+                           interrupt_parent_matches_gic=(timer_parent is not None and
+                                                         gic_phandle is not None and
+                                                         timer_parent == gic_phandle),
+                           interrupt_cells=interrupts,
+                           interrupt_count=len(interrupts) // gic_cells,
+                           usable_as_xnu_timebase=False),
+                runtime_qualified=False,
+                qualifications=dict(gic_mmio_access=False, timer_counter_frequency_measured=False,
+                                    xnu_timebase_semantics=False))
 
 
 def summarize_diagnostic_channels(blob):
@@ -515,6 +602,7 @@ def adt_data_package(evidence, adt_report, memory_report, lk_report, linux_snaps
             'registers': hw['gic_reg'],
             'redistributor_regions': hw['gic_redistributor_regions'],
             'redistributor_stride_present': hw['gic_stride_declared'],
+            'apple_adt_mapping': adt_report['gic_mapping'],
         },
         'gic_binding_from_local_mt6853_dts': {
             'compatible': 'arm,gic-v3',
@@ -524,7 +612,9 @@ def adt_data_package(evidence, adt_report, memory_report, lk_report, linux_snaps
             'frequency_hz': hw['timer_frequency_fdt'],
             'interrupt_cells': hw['timer_interrupts'],
             'usable_as_xnu_timebase': False,
+            'apple_adt_mapping': adt_report['timer_mapping'],
         },
+        'recovery_fdt_gic_timer_platform': linux_snapshot_report['fdt_gic_timer_platform'],
         'recovery_only': {
             'initrd': hw['recovery_initrd'],
             'fixed_reservations': hw['fixed_reservations'],
@@ -562,7 +652,7 @@ def review_blocks(table, prefix):
     return blockers
 
 
-def validate_adt(blob, config, evidence):
+def validate_adt(blob, config, evidence, recovery_platform=None):
     nodes = read_adt(blob); hw = evidence['hardware']
     if config.get('format') != 'apple-adt-little-endian' or nodes['/']['name'] != b'device-tree\0':
         raise ValueError('wrong ADT root/format')
@@ -585,6 +675,11 @@ def validate_adt(blob, config, evidence):
         raise ValueError('wrong ADT GIC driver binding')
     child, physical, size = struct.unpack('<3Q', nodes['/arm-io']['ranges'])
     gic = struct.unpack('<4Q', nodes['/arm-io/intc']['reg'])
+    selected = hw['gic_reg'][:2]
+    expected_base = min(r['base'] for r in selected)
+    expected_span = max(r['base'] + r['size'] for r in selected) - expected_base
+    if child != 0 or physical != expected_base or size != expected_span:
+        raise ValueError('ADT ArmCpu ranges is not the exact translation derived from the two mapped GIC tuples')
     for i, r in enumerate(hw['gic_reg'][:2]):
         if gic[i * 2] < child or gic[i * 2] - child + gic[i * 2 + 1] > size or \
                 (physical + gic[i * 2] - child, gic[i * 2 + 1]) != (r['base'], r['size']):
@@ -594,8 +689,30 @@ def validate_adt(blob, config, evidence):
         missing.append('adt.runtime_entropy_policy_and_seed')
     if len(chosen.get('nvram-bank-size', b'')) != 4 or not chosen.get('nvram-proxy-data'):
         missing.append('adt.volatile_nvram_proxy_for_ArmDTPlatform')
+    if recovery_platform is not None:
+        if recovery_platform.get('status') != 'OBSERVED_ONLY' or recovery_platform.get('runtime_qualified') is not False:
+            raise ValueError('recovery GIC/timer platform record is not observation-only')
+        observed_gic = recovery_platform.get('gic', {})
+        observed_timer = recovery_platform.get('timer', {})
+        if observed_gic.get('compatible') != ['arm,gic-v3'] or observed_timer.get('compatible') != ['arm,armv8-timer']:
+            raise ValueError('recovery platform record lacks the expected GIC/timer binding')
+        if observed_timer.get('usable_as_xnu_timebase') is not False:
+            raise ValueError('FDT timer declaration cannot qualify the XNU timebase')
+        if observed_timer.get('interrupt_parent_matches_gic') is not True:
+            missing.append('fdt.timer_interrupt_parent_runtime_confirmation')
+    gic_mapping = dict(status='FDT_TRANSLATION_CHECKED', source_register_count=len(hw['gic_reg']),
+                       apple_adt_register_count=2, source_indices=[0, 1],
+                       translated_ranges=[dict(offset=gic[i * 2], size=gic[i * 2 + 1]) for i in range(2)],
+                       third_source_tuple_role='INTPOL' if len(hw['gic_reg']) > 2 else None,
+                       runtime_qualified=False)
+    timer_mapping = dict(status='OBSERVED_NOT_MAPPED', source='recovery FDT' if recovery_platform else 'evidence FDT',
+                         frequency_hz=(recovery_platform or {}).get('timer', {}).get('clock_frequency_fdt_hz', hw['timer_frequency_fdt']),
+                         interrupt_cells=(recovery_platform or {}).get('timer', {}).get('interrupt_cells', hw['timer_interrupts']),
+                         copied_to_apple_adt=False, usable_as_xnu_timebase=False,
+                         runtime_qualified=False)
     return dict(structure_valid=True, format='Apple ADT little-endian', bytes=len(blob), nodes=len(nodes),
-                sha256=digest(blob), qualified=False, blockers=sorted(set(missing + review_blocks(config, 'adt'))))
+                sha256=digest(blob), qualified=False, gic_mapping=gic_mapping, timer_mapping=timer_mapping,
+                blockers=sorted(set(missing + review_blocks(config, 'adt'))))
 
 
 def interval(item, label):
@@ -772,7 +889,7 @@ def prepare(root, loader_config, out, *, kernel_info=None, shim_info=None, activ
         if digest(data) != evidence['active_fdt_sha256'] or extract_fdt(data) != evidence['hardware']:
             raise ValueError('active FDT differs from recorded cannong evidence')
     candidate = candidate_adt(evidence)
-    adt = validate_adt(candidate, adt_cfg, evidence)
+    adt = validate_adt(candidate, adt_cfg, evidence, linux_snapshot['fdt_gic_timer_platform'])
     kernel_span = None
     if kernel_info:
         segs = kernel_info['segments']

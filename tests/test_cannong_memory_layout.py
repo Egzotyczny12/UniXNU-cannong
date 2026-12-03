@@ -19,6 +19,7 @@ class CannongMemoryLayoutTests(unittest.TestCase):
                         str(ROOT / 'loader/mapple/cannong_context.c'),
                         str(ROOT / 'loader/mapple/cannong_fdt.c'),
                         str(ROOT / 'loader/mapple/cannong_memory.c'),
+                        str(ROOT / 'loader/mapple/cannong_fdt_platform.c'),
                         '-o', str(output)], check=True)
         subprocess.run([str(output)], check=True)
 
