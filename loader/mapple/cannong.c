@@ -7,11 +7,13 @@
 #include "console.h"
 #include "loader.h"
 #include "cannong_context.h"
+#include "cannong_memory.h"
 
 volatile uint32_t *con_fb;
 volatile uint32_t cannong_handoff_ready; /* BSS = 0; never enabled by this stage. */
 volatile char cannong_diagnostic[1024];
 volatile struct cannong_entry_context cannong_entry;
+static struct cannong_fdt_memory_inventory cannong_startup_inventory;
 static unsigned diagnostic_at;
 
 static void append(const char *s)
@@ -67,6 +69,25 @@ void shim_main(uint64_t entry_x0, uint64_t current_el, uint64_t sctlr_el1,
     else {
         con_hex("candidate_FDT_bytes", cannong_entry.fdt_total_size);
         con_str("entry_context", "candidate FDT validated; LK contract remains unqualified");
+    }
+    if (!context_error) {
+        struct cannong_startup_memory_review memory_review;
+        const char *memory_error = cannong_memory_review_startup(
+            &cannong_entry, &cannong_startup_inventory, &memory_review);
+        if (memory_error)
+            con_str("memory_review", memory_error);
+        else {
+            con_str("memory_review", "FDT inventory captured; layout and handoff unqualified");
+            con_hex("memory_review_status", memory_review.status);
+            con_hex("FDT_RAM_bank_count", memory_review.ram_bank_count);
+            con_hex("FDT_fixed_reservation_count", memory_review.reservation_count);
+            con_hex("FDT_dynamic_unresolved_count", memory_review.unresolved_reservation_count);
+            con_hex("FDT_mblock_info_present", memory_review.mblock_info_present);
+            con_hex("LK_memory_ownership_verified", memory_review.lk_ownership_verified);
+            con_hex("boot_args_ABI_bytes", memory_review.boot_args_bytes);
+            con_hex("memory_layout_valid", memory_review.memory_layout_valid);
+            con_hex("jump_authorized", memory_review.jump_authorized);
+        }
     }
     const char *why = "handoff disabled: qualify LK, ADT, RAM and watchdog first";
     /* Keep the actual upstream loader linked and visible in the ELF. There

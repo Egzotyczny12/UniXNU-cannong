@@ -168,6 +168,8 @@ static void make_layout_context(struct cannong_entry_context *context,
 int main(void)
 {
 	struct cannong_fdt_memory_inventory inventory;
+	struct cannong_startup_memory_review review;
+	struct cannong_entry_context context = {0};
 	make_fdt(1);
 	const char *inventory_error = cannong_fdt_memory_inventory((uintptr_t)fdt, &inventory);
 	if (inventory_error) {
@@ -180,12 +182,34 @@ int main(void)
 	assert(inventory.reserved_memory_present);
 	assert(inventory.mblock_info_present);
 	assert(!inventory.lk_ownership_verified);
+	assert(cannong_capture_entry_context(&context, (uintptr_t)fdt, 4, 0,
+					     0x80000000) == NULL);
+	assert(cannong_memory_review_startup(&context, &inventory, &review) == NULL);
+	assert(review.ctx1_valid && review.fdt_inventory_valid);
+	assert(review.fdt_bytes == context.fdt_total_size);
+	assert(review.ram_bank_count == 1 && review.reservation_count == 1);
+	assert(review.unresolved_reservation_count == 1);
+	assert(review.status == CANNONG_STARTUP_MEMORY_DYNAMIC_UNRESOLVED);
+	assert(review.boot_args_bytes == 736);
+	assert(!review.memory_layout_valid && !review.jump_authorized);
+	put_be32(fdt + 4, context.fdt_total_size + 1);
+	assert(cannong_memory_review_startup(&context, &inventory, &review) != NULL);
+	assert(review.status == CANNONG_STARTUP_MEMORY_FDT_INVALID);
+	assert(!review.jump_authorized);
+	put_be32(fdt + 4, context.fdt_total_size);
 
-	struct cannong_entry_context context = {0};
 	struct cannong_memory_layout layout;
 	make_fdt(0);
 	make_layout_context(&context, &inventory, &layout);
 	assert(inventory.unresolved_reservations == 0);
+	assert(cannong_memory_review_startup(&context, &inventory, &review) == NULL);
+	assert(review.status == CANNONG_STARTUP_MEMORY_LK_OWNERSHIP_UNQUALIFIED);
+	assert(review.mblock_info_present && !review.lk_ownership_verified);
+	assert(!review.memory_layout_valid && !review.jump_authorized);
+	/* Startup review reparses the source inventory; restore the test-only host bank. */
+	inventory.banks[1].base = (uintptr_t)fdt & ~(uint64_t)0xfffff;
+	inventory.banks[1].size = 0x200000;
+	inventory.bank_count = 2;
 	const char *layout_error = cannong_memory_validate_layout(&context, &inventory, &layout, 0);
 	if (layout_error) {
 		fprintf(stderr, "layout validation: %s\n", layout_error);
@@ -209,5 +233,9 @@ int main(void)
 	layout.source_payload.base = 0x10800000;
 	layout.source_fdt.size++;
 	assert(cannong_memory_validate_layout(&context, &inventory, &layout, 0) != NULL);
+	memset(&context, 0, sizeof(context));
+	assert(cannong_memory_review_startup(&context, &inventory, &review) != NULL);
+	assert(review.status == CANNONG_STARTUP_MEMORY_CTX1_INVALID);
+	assert(!review.jump_authorized);
 	return 0;
 }

@@ -296,6 +296,59 @@ const char *cannong_fdt_memory_inventory(
 	return 0;
 }
 
+const char *cannong_memory_review_startup(
+	const volatile struct cannong_entry_context *context,
+	struct cannong_fdt_memory_inventory *inventory,
+	struct cannong_startup_memory_review *review)
+{
+	if (!review)
+		return "missing startup memory review storage";
+	uint32_t *fields = (uint32_t *)review;
+	for (uint32_t i = 0; i < sizeof(*review) / sizeof(*fields); i++)
+		fields[i] = 0;
+	if (!context || cannong_validate_entry_context(context)) {
+		review->status = CANNONG_STARTUP_MEMORY_CTX1_INVALID;
+		return "startup memory review requires valid CTX1";
+	}
+	review->ctx1_valid = 1;
+	review->boot_args_bytes = context->boot_args_abi.bytes;
+	review->boot_args_state = context->boot_args_abi.state;
+	if (!inventory) {
+		review->status = CANNONG_STARTUP_MEMORY_FDT_INVALID;
+		return "missing FDT memory inventory storage";
+	}
+	uint32_t current_fdt_bytes = 0;
+	if (!cannong_fdt_validate((uintptr_t)context->entry_x0_candidate,
+				  &current_fdt_bytes) ||
+	    current_fdt_bytes != context->fdt_total_size) {
+		review->status = CANNONG_STARTUP_MEMORY_FDT_INVALID;
+		return "CTX1 FDT size differs from current candidate";
+	}
+	const char *error = cannong_fdt_memory_inventory(
+		(uintptr_t)context->entry_x0_candidate, inventory);
+	if (error) {
+		review->status = CANNONG_STARTUP_MEMORY_FDT_INVALID;
+		return error;
+	}
+	review->fdt_inventory_valid = 1;
+	review->fdt_bytes = context->fdt_total_size;
+	review->ram_bank_count = inventory->bank_count;
+	review->reservation_count = inventory->reservation_count;
+	review->unresolved_reservation_count = inventory->unresolved_reservations;
+	review->mblock_info_present = inventory->mblock_info_present;
+	review->lk_ownership_verified = inventory->lk_ownership_verified;
+	/* This entry-only review has no payload placement; it can never clear either gate. */
+	review->memory_layout_valid = 0;
+	review->jump_authorized = 0;
+	if (inventory->unresolved_reservations)
+		review->status = CANNONG_STARTUP_MEMORY_DYNAMIC_UNRESOLVED;
+	else if (!inventory->lk_ownership_verified)
+		review->status = CANNONG_STARTUP_MEMORY_LK_OWNERSHIP_UNQUALIFIED;
+	else
+		review->status = CANNONG_STARTUP_MEMORY_LAYOUT_UNVALIDATED;
+	return 0;
+}
+
 static int valid_range(struct cannong_memory_range range)
 {
 	return range.size && range.base <= UINT64_MAX - range.size;

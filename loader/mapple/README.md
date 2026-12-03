@@ -76,6 +76,11 @@ future XNU entry structure; it does not redefine shim-entry `x0`.
 `cannong_handoff_ready` remains zero with no enabling code path. Diagnostics
 go only into the shim's own BSS buffer; no framebuffer, UART, watchdog,
 pstore, storage, user data or MMIO implementation is claimed.
+After validating `CTX1`, the shim now parses the candidate FDT into a startup
+memory review and records the FDT byte count, RAM-bank/reservation counts,
+dynamic requests and `mblock_info` presence. The summary explicitly records
+`memory_layout_valid=0` and `jump_authorized=0`; it describes observed input
+structure only and does not allocate or write to those ranges.
 
 Before any segment copy, the adapted loader derives the kernel span from the
 validated MAPPLEPL virtual bounds, checks arithmetic for the kernel, ADT and

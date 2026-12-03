@@ -33,9 +33,40 @@ struct cannong_memory_layout {
 	uint64_t page_size;
 };
 
+enum cannong_startup_memory_status {
+	CANNONG_STARTUP_MEMORY_CTX1_INVALID = 1,
+	CANNONG_STARTUP_MEMORY_FDT_INVALID = 2,
+	CANNONG_STARTUP_MEMORY_DYNAMIC_UNRESOLVED = 3,
+	CANNONG_STARTUP_MEMORY_LK_OWNERSHIP_UNQUALIFIED = 4,
+	CANNONG_STARTUP_MEMORY_LAYOUT_UNVALIDATED = 5,
+};
+
+/* Small BSS/stack-safe summary for shim diagnostics; never authorizes handoff. */
+struct cannong_startup_memory_review {
+	uint32_t status;
+	uint32_t ctx1_valid;
+	uint32_t fdt_inventory_valid;
+	uint32_t fdt_bytes;
+	uint32_t ram_bank_count;
+	uint32_t reservation_count;
+	uint32_t unresolved_reservation_count;
+	uint32_t mblock_info_present;
+	uint32_t lk_ownership_verified;
+	uint32_t boot_args_bytes;
+	uint32_t boot_args_state;
+	uint32_t memory_layout_valid;
+	uint32_t jump_authorized;
+};
+
 /* Parses FDT memory and fixed/dynamic reservations; it never infers LK ownership. */
 const char *cannong_fdt_memory_inventory(
 	uintptr_t fdt, struct cannong_fdt_memory_inventory *inventory);
+
+/* Captures FDT/CTX1 facts for shim diagnostics; layout and jump stay unqualified. */
+const char *cannong_memory_review_startup(
+	const volatile struct cannong_entry_context *context,
+	struct cannong_fdt_memory_inventory *inventory,
+	struct cannong_startup_memory_review *review);
 
 /* Checks placement geometry, RAM coverage, reservation collisions and ownership. */
 const char *cannong_memory_validate_layout(
