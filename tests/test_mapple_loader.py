@@ -57,6 +57,14 @@ class PayloadTests(unittest.TestCase):
                 '#include "cannong_payload.h"\n'
                 '_Static_assert(__builtin_offsetof(struct boot_args, CommandLine) == 108, "boot_args layout");\n'
                 'const char *loader_boot(uintptr_t dtb)\n{\n\tuint64_t rd_start, rd_end;\n'
+                '\tpa_of_va_base = phys_base - p->virt_base;\n\n'
+                '\t/* The payload must not overlap where the kernel goes. */\n'
+                '\tif (rd_end > phys_base && rd_start < phys_base + mem_size && phys_base == p->phys_base)\n'
+                '\t\treturn "ramdisk overlaps kernel memory";\n'
+                '\tuintptr_t adt_pa = p->kernel_end + pa_of_va_base;\n'
+                '\tcopy64(adt_pa, rd_start + p->adt_off, p->adt_size);\n'
+                '\tuintptr_t ba_pa = (adt_pa + p->adt_size + PAGE_16K - 1) & ~(PAGE_16K - 1);\n'
+                '\tuintptr_t top = ba_pa + PAGE_16K;\n'
                 '\tzero64(ba_pa, PAGE_16K);\n'
                 '\tvolatile struct boot_args *ba = (volatile struct boot_args *)ba_pa;\n'
                 '\tba->Revision = 2;\n\tba->Version = 2;\n'
@@ -84,7 +92,10 @@ class PayloadTests(unittest.TestCase):
             self.assertIn('deviceTreeLength) == 104', loader)
             self.assertIn('bootFlags) == 720', loader)
             self.assertIn('sizeof(struct boot_args) == 736', loader)
-            self.assertIn('if (!cannong_fdt_validate(dtb, 0))', loader)
+            self.assertIn('if (!cannong_fdt_validate(dtb, &cannong_fdt_bytes))', loader)
+            self.assertIn('cannong_memory_validate_layout(', loader)
+            self.assertIn('source_payload = { rd_start, rd_end - rd_start }', loader)
+            self.assertIn('boot_args_page = { ba_pa, PAGE_16K }', loader)
             self.assertIn('cannong_boot_args_build(', loader)
             self.assertIn('device_tree_length = (uint32_t)p->adt_size', loader)
             self.assertNotIn('ba->Revision = 2', loader)

@@ -22,10 +22,11 @@ CONFIG = ROOT / 'loader/mapple/loader.toml'
 SOURCES = ('start.S', 'loader.c', 'fdt.c', 'identity.c', 'console.h', 'fdt.h',
            'loader.h', 'identity.h', 'shim.ld', 'cannong_payload.h',
            'cannong_context.h', 'cannong_fdt.h', 'cannong_boot_args.h',
-           'cannong_context.c', 'cannong_fdt.c', 'cannong_boot_args.c')
+           'cannong_memory.h', 'cannong_context.c', 'cannong_fdt.c',
+           'cannong_boot_args.c', 'cannong_memory.c')
 LOCAL_SOURCES = {'cannong_payload.h', 'cannong_context.h', 'cannong_fdt.h',
                  'cannong_boot_args.h', 'cannong_context.c', 'cannong_fdt.c',
-                 'cannong_boot_args.c'}
+                 'cannong_boot_args.c', 'cannong_memory.h', 'cannong_memory.c'}
 HEADER = struct.Struct('<8sII7Q608s')
 SEGMENT = struct.Struct('<4Q')
 
@@ -318,6 +319,7 @@ def adapt_cannong_sources(work):
                             '#include "cannong_fdt.h"\n'
                             '#include "cannong_context.h"\n'
                             '#include "cannong_boot_args.h"\n'
+                            '#include "cannong_memory.h"\n'
                             'extern volatile struct cannong_entry_context cannong_entry;\n')
     old = '_Static_assert(__builtin_offsetof(struct boot_args, CommandLine) == 108, "boot_args layout");\n'
     new = (old +
@@ -333,10 +335,69 @@ def adapt_cannong_sources(work):
     if source.count(old) != 1:
         raise ValueError('pinned boot_args declaration differs; ABI assertion not applied')
     source = source.replace(old, new)
+
+    old = '''\tpa_of_va_base = phys_base - p->virt_base;
+
+\t/* The payload must not overlap where the kernel goes. */
+\tif (rd_end > phys_base && rd_start < phys_base + mem_size && phys_base == p->phys_base)
+\t\treturn "ramdisk overlaps kernel memory";
+'''
+    new = '''\tpa_of_va_base = phys_base - p->virt_base;
+\tif (p->kernel_end < p->virt_base || phys_base > UINT64_MAX - mem_size)
+\t\treturn "invalid XNU physical window geometry";
+\tuint64_t kernel_span = p->kernel_end - p->virt_base;
+\tif (!kernel_span || kernel_span > mem_size || phys_base > UINT64_MAX - kernel_span)
+\t\treturn "kernel span exceeds XNU physical window";
+\tuintptr_t adt_pa = phys_base + kernel_span;
+\tif (adt_pa > UINTPTR_MAX - p->adt_size || p->adt_size > UINT32_MAX)
+\t\treturn "ADT placement overflows loader address space";
+\tuintptr_t adt_end = adt_pa + p->adt_size;
+\tif (adt_end > UINTPTR_MAX - (PAGE_16K - 1))
+\t\treturn "ADT alignment overflows loader address space";
+\tuintptr_t ba_pa = (adt_end + PAGE_16K - 1) & ~(PAGE_16K - 1);
+\tif (ba_pa > UINTPTR_MAX - PAGE_16K)
+\t\treturn "boot_args placement overflows loader address space";
+\tuintptr_t top = ba_pa + PAGE_16K;
+\tconst struct cannong_memory_layout cannong_layout = {
+\t\t.xnu_window = { phys_base, mem_size },
+\t\t.source_payload = { rd_start, rd_end - rd_start },
+\t\t.source_fdt = { dtb, cannong_fdt_bytes },
+\t\t.kernel = { phys_base, kernel_span },
+\t\t.adt = { adt_pa, p->adt_size },
+\t\t.boot_args_page = { ba_pa, PAGE_16K },
+\t\t.page_size = PAGE_16K,
+\t};
+\tcannong_memory_error = cannong_memory_validate_layout(
+\t\t&cannong_entry, &cannong_memory, &cannong_layout, 1);
+\tif (cannong_memory_error)
+\t\treturn cannong_memory_error;
+'''
+    if source.count(old) != 1:
+        raise ValueError('pinned loader memory guard differs')
+    source = source.replace(old, new)
+
+    old = '\tuintptr_t adt_pa = p->kernel_end + pa_of_va_base;\n'
+    if source.count(old) != 1:
+        raise ValueError('pinned ADT placement differs')
+    source = source.replace(old, '\t/* ADT/boot_args placement was checked before any kernel copy. */\n')
+
+    old = '\tuintptr_t ba_pa = (adt_pa + p->adt_size + PAGE_16K - 1) & ~(PAGE_16K - 1);\n\tuintptr_t top = ba_pa + PAGE_16K;\n'
+    if source.count(old) != 1:
+        raise ValueError('pinned boot_args placement differs')
+    source = source.replace(old, '')
     old = 'const char *loader_boot(uintptr_t dtb)\n{\n\tuint64_t rd_start, rd_end;\n'
     new = ('const char *loader_boot(uintptr_t dtb)\n{\n'
-           '\tif (!cannong_fdt_validate(dtb, 0))\n'
+           '\tuint32_t cannong_fdt_bytes = 0;\n'
+           '\tif (!cannong_fdt_validate(dtb, &cannong_fdt_bytes))\n'
            '\t\treturn "invalid shim FDT";\n'
+           '\tif (cannong_validate_entry_context(&cannong_entry) ||\n'
+           '\t    cannong_entry.entry_x0_candidate != dtb ||\n'
+           '\t    cannong_entry.fdt_total_size != cannong_fdt_bytes)\n'
+           '\t\treturn "CTX1/FDT input mismatch";\n'
+           '\tstruct cannong_fdt_memory_inventory cannong_memory;\n'
+           '\tconst char *cannong_memory_error = cannong_fdt_memory_inventory(dtb, &cannong_memory);\n'
+           '\tif (cannong_memory_error)\n'
+           '\t\treturn cannong_memory_error;\n'
            '\tuint64_t rd_start, rd_end;\n')
     if source.count(old) != 1:
         raise ValueError('pinned loader entry differs; FDT guard not applied')
@@ -429,7 +490,7 @@ def build(out, config):
              '-fno-stack-protector', '-Wall', '-Wextra', '-Werror', '-DCANNONG_SHIM=1']
     objects = []
     for name in ('start.S', 'cannong.c', 'cannong_context.c', 'cannong_fdt.c',
-                 'cannong_boot_args.c',
+                 'cannong_boot_args.c', 'cannong_memory.c',
                  'loader.c', 'fdt.c', 'identity.c'):
         obj = work / (Path(name).stem + '.o')
         run([cc, *flags, '-c', work / name, '-o', obj])
@@ -453,7 +514,7 @@ def build(out, config):
                 linked_upstream_loader=True, unresolved_elf_symbols=False,
                 absolute_c_relocations=False, handoff_enabled=False,
                 compiled_sources=['start.S', 'cannong.c', 'cannong_context.c', 'cannong_fdt.c',
-                                  'cannong_boot_args.c',
+                                  'cannong_boot_args.c', 'cannong_memory.c',
                                   'loader.c', 'fdt.c', 'identity.c'])
 
 

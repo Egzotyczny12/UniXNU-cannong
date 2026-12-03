@@ -18,7 +18,8 @@ Needs Python 3.11+, Clang with `aarch64-none-elf` and `ld.lld` (or `LLD=/path/to
 The build checks the pinned, clean upstream source, copies only the needed
 shim files into ignored `out/mapple/work`, verifies/applies the device patch,
 and compiles `start.S`, `loader.c`, `fdt.c`, `identity.c`, `cannong.c`,
-`cannong_context.c`, `cannong_fdt.c` and `cannong_boot_args.c`.
+`cannong_context.c`, `cannong_fdt.c`, `cannong_boot_args.c` and
+`cannong_memory.c`.
 The input submodule stays unmodified. ARM64 ELF link/undefined-symbol checks,
 C absolute-relocation checks and the Linux arm64 Image header are audited.
 
@@ -75,6 +76,19 @@ future XNU entry structure; it does not redefine shim-entry `x0`.
 `cannong_handoff_ready` remains zero with no enabling code path. Diagnostics
 go only into the shim's own BSS buffer; no framebuffer, UART, watchdog,
 pstore, storage, user data or MMIO implementation is claimed.
+
+Before any segment copy, the adapted loader derives the kernel span from the
+validated MAPPLEPL virtual bounds, checks arithmetic for the kernel, ADT and
+`boot_args` page, and validates the input payload/FDT and output ranges against
+the FDT memory banks and fixed reservations. `cannong_memory.c` reads root
+`memory` nodes and identity-mapped `/reserved-memory` entries. A dynamic
+reservation with a `size` but no runtime base is recorded as unresolved; an
+unknown reservation child also fails closed. `mblock_info` is recorded as
+present only: its contents and allocator ownership are not inferred. The
+loader requests LK ownership qualification, which the current inventory never
+claims, so this runtime preflight returns an error before writing kernel,
+ADT or `boot_args` memory. The host tests exercise the FDT inventory and range
+rules with synthetic fixtures; they do not qualify physical placement or LK.
 
 Before interpreting an initrd as `MAPPLEPL`, the cannong loader now checks
 its declared bounds/alignment, header/version, segment-table size, command-line
