@@ -550,14 +550,6 @@ def main():
                                      'XNU Apple ADT and MT6853 platform/timer handoff',
                                      'watchdog/diagnostics'])
     report['shim'] = build(out, config)
-    package_summary = create_shim_only_package(
-        out / 'cannong-shim.diagnostic-only', report['shim']['elf_sha256'],
-        set(report['shim']['symbols']), out / 'shim-only',
-        handoff_enabled=report['shim']['handoff_enabled'])
-    report['shim_only_package'] = package_summary
-    if args.shim_only:
-        print(json.dumps(package_summary, indent=2))
-        return
     kernel_input = args.kernel or (args.unixnu_root / config['kernel_relative_path'] if args.unixnu_root else None)
     if kernel_input:
         kernel = kernel_input.resolve()
@@ -600,6 +592,16 @@ def main():
     report['boot_preparation'] = prepare(ROOT, config, out / 'boot-preparation',
                                          kernel_info=report.get('kernel'), shim_info=report['shim'],
                                          shim_image=(out / 'cannong-shim.diagnostic-only').read_bytes())
+    package_summary = create_shim_only_package(
+        out / 'cannong-shim.diagnostic-only', report['shim']['elf_sha256'],
+        set(report['shim']['symbols']), out / 'shim-only',
+        diagnostic_channels=report['boot_preparation']['adb_snapshot']['diagnostic_channels'],
+        preparation=report['boot_preparation'],
+        handoff_enabled=report['shim']['handoff_enabled'])
+    report['shim_only_package'] = package_summary
+    if args.shim_only:
+        print(json.dumps(package_summary, indent=2))
+        return
     (out / 'integration-report.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2))
 

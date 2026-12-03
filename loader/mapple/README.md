@@ -71,6 +71,15 @@ XNU, has no load address and is not qualified for LK/recovery loading. At
 runtime the current shim only
 records `CTX1`/FDT diagnostics in BSS and stops with `WFE`; package validation
 does not run it or authorize a phone test.
+Manifest schema 2 also preserves the recovery-FDT diagnostic candidates as
+`OBSERVED_ONLY`: UART nodes at `0x11002000` and `0x11003000` (each `0x1000`,
+`mediatek,mt6577-uart`), the `no-map` pstore reservation at `0x4d010000`
+(`0xe0000`), and the framebuffer reservation at `0x7be80000` (`0x1d80000`).
+It does not qualify `ttyS0` mapping, UART output, pstore as scratch, or
+framebuffer initialization/format. The manifest includes five explicit
+`BLOCKED` prerequisites: LK entry/exit, load address, RAM ownership/window,
+Apple ADT/GIC/timer, and diagnostics/recovery. Both jump and handoff gates
+remain false.
 The versioned `CTX1` record stores these raw values and FDT validation status.
 It also describes the pinned XNU `boot_args` ABI separately (size 736; offsets
 96/104/108/720) and labels future XNU `x0` as physical `boot_args`. Its state
